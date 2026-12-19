@@ -9,7 +9,7 @@
 //! corrupted, truncated or short-read section gives errors, never a panic and
 //! never a partial answer passed off as whole.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -997,6 +997,201 @@ fn bound_subject_reads(layout: u8) {
         }
     }
     eprintln!("layout {layout}: cold: {cold:?} (20 lookups), warm: {warm:?} (179 lookups)");
+}
+
+/// Counts round trips: a batch of ranges is one.
+struct Trips(Arc<Rec>, AtomicU64);
+
+impl Trips {
+    fn new(file: &[u8]) -> Arc<Trips> {
+        Arc::new(Trips(Rec::new(file), AtomicU64::new(0)))
+    }
+    fn take(&self) -> u64 {
+        self.1.swap(0, Ordering::Relaxed)
+    }
+}
+
+impl RangeReader for Trips {
+    fn len(&self) -> u64 {
+        self.0.len()
+    }
+    fn read_at(&self, offset: u64, len: u64) -> std::io::Result<Vec<u8>> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.read_at(offset, len)
+    }
+    fn read_many(&self, ranges: &[(u64, u64)]) -> std::io::Result<Vec<Vec<u8>>> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        ranges.iter().map(|&(o, l)| self.0.read_at(o, l)).collect()
+    }
+}
+
+/// `prefetch` takes the round trips of a batch of lookups: at most one for the
+/// map blocks' leaves each, one for the blocks, one for the tile leaves, one for
+/// the frames, and then the lookups read nothing. Their answers are the file's
+/// own, whatever the batch held, and a batch that failed or that the cap cut
+/// short only leaves more for the lookups to read.
+#[test]
+fn a_prefetched_batch_of_lookups_reads_once() {
+    let file = build(
+        fixture(),
+        Some(ShapeOpts {
+            leaf_target: 1 << 16,
+            ..small()
+        }),
+    );
+    let truth = spo_rows(&file);
+    let n_ids = truth.keys().last().unwrap() + 50;
+    let preds: BTreeSet<u32> = truth.values().flatten().map(|r| r.0).collect();
+    let preds: Vec<u32> = preds.into_iter().take(4).collect();
+    let open = || {
+        let t = Trips::new(&file);
+        let so = Rete::open_ranged_lazy_with(t.clone(), 4096).unwrap();
+        t.take();
+        (t, so)
+    };
+    let objects = |s: u32, p: u32| -> Vec<u32> {
+        let mut v: Vec<u32> = truth
+            .get(&s)
+            .into_iter()
+            .flatten()
+            .filter(|r| r.0 == p)
+            .map(|r| r.1)
+            .collect();
+        v.sort_unstable();
+        v
+    };
+    // Every id, some past the last: absent, escaped and shaped subjects.
+    let want: Vec<(u32, Option<u32>)> = (1..=n_ids).map(|s| (s, Some(preds[0]))).collect();
+    let ask = |so: &ShapeOrder<'_>, ps: &[u32]| {
+        for s in 1..=n_ids {
+            for &p in ps {
+                let mut got = so.objects(s, p).unwrap();
+                got.sort_unstable();
+                assert_eq!(got, objects(s, p), "subject {s}, predicate {p}");
+            }
+        }
+    };
+
+    // One by one, as it was, for comparison.
+    let (t, r) = open();
+    ask(&r.shape_order().unwrap().unwrap(), &preds);
+    let alone = t.take();
+
+    // As a join asks: the other predicates only for the subjects the first one
+    // kept. A subject without it is gone from the join, so the batch skips it.
+    let (t, r) = open();
+    let so = r.shape_order().unwrap().unwrap();
+    so.prefetch(&want, &preds[1..], u64::MAX).unwrap();
+    let batch = t.take();
+    assert!(batch <= 6, "{batch} round trips for one batch");
+    assert!(alone > 10 * batch, "{alone} alone, {batch} together");
+    let mut kept = 0;
+    for s in 1..=n_ids {
+        let mut first = so.objects(s, preds[0]).unwrap();
+        first.sort_unstable();
+        assert_eq!(first, objects(s, preds[0]), "subject {s}");
+        if first.is_empty() {
+            continue;
+        }
+        kept += 1;
+        for &p in &preds[1..] {
+            let mut got = so.objects(s, p).unwrap();
+            got.sort_unstable();
+            assert_eq!(got, objects(s, p), "subject {s}, predicate {p}");
+        }
+    }
+    assert!(kept > 100, "{kept} subjects have the first predicate");
+    assert_eq!(t.take(), 0, "a lookup read what the batch had");
+
+    // Whole subjects.
+    let (t, r) = open();
+    let so = r.shape_order().unwrap().unwrap();
+    let whole: Vec<_> = (1..=n_ids).map(|s| (s, None)).collect();
+    so.prefetch(&whole, &[], u64::MAX).unwrap();
+    t.take();
+    for s in 1..=n_ids {
+        let want = truth.get(&s).cloned().unwrap_or_default();
+        assert_eq!(so.subject(s).unwrap(), want);
+    }
+    assert_eq!(t.take(), 0);
+
+    // Cut short by the cap, and refused: the lookups read the rest themselves.
+    let (_, r) = open();
+    let so = r.shape_order().unwrap().unwrap();
+    so.prefetch(&want, &preds[1..], 2000).unwrap();
+    ask(&so, &preds);
+    let (t, r) = open();
+    let so = r.shape_order().unwrap().unwrap();
+    t.0.cut.store(0, Ordering::Relaxed);
+    for mode in [1, 2] {
+        t.0.mode.store(mode, Ordering::Relaxed);
+        assert!(so.prefetch(&want, &preds[1..], u64::MAX).is_err());
+    }
+    t.0.mode.store(0, Ordering::Relaxed);
+    ask(&so, &preds);
+}
+
+/// The join's probe window reaches `prefetch`: the probes it was told about
+/// read nothing.
+#[test]
+fn a_probe_window_reads_the_shape_order_in_one_go() {
+    let file = build(fixture(), Some(small()));
+    let truth = spo_rows(&file);
+    let t = Trips::new(&file);
+    let rete = Rete::open_ranged_lazy_with(t.clone(), 4096).unwrap();
+    let index = rete.default_index();
+    let pats: Vec<crate::index::Pattern> = truth
+        .iter()
+        .map(|(&s, rows)| (Some(s), Some(rows[0].0), None))
+        .collect();
+    index.prefetch_probe_tiles(&pats);
+    assert!(t.take() > 0);
+    for &pat in &pats {
+        let got = index.match_pattern(pat).len();
+        let rows = &truth[&pat.0.unwrap()];
+        assert_eq!(got, rows.iter().filter(|r| Some(r.0) == pat.1).count());
+    }
+    assert_eq!(t.take(), 0);
+}
+
+/// Conversions that share a scratch folder do not share a scratch file: each
+/// writes what it writes alone. They did, and one could end well with another's
+/// bytes in its output.
+#[test]
+fn conversions_sharing_a_scratch_folder_keep_apart() {
+    let dir = std::env::temp_dir().join(format!("rete-shape-scratch-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let images: Vec<Vec<u8>> = (0..4usize)
+        .map(|k| v5_image(fixture().into_iter().skip(k * 700).collect()))
+        .collect();
+    let alone: Vec<Vec<u8>> = images
+        .iter()
+        .map(|i| convert_image(i, WriteOpts::default().with_shapes(Some(small()))).unwrap())
+        .collect();
+    // A round starts when every thread is at the barrier, so a thread never
+    // leaves early: it counts what went wrong and the test fails at the end.
+    let start = std::sync::Barrier::new(images.len());
+    let wrong = AtomicU64::new(0);
+    std::thread::scope(|sc| {
+        for (image, alone) in images.iter().zip(&alone) {
+            let (dir, start, wrong) = (&dir, &start, &wrong);
+            sc.spawn(move || {
+                for _ in 0..8 {
+                    start.wait();
+                    let opts = WriteOpts::default()
+                        .with_shapes(Some(small()))
+                        .with_spill_dir(Some(dir.clone()));
+                    if convert_image(image, opts).ok().as_ref() != Some(alone) {
+                        wrong.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+    });
+    let wrong = wrong.load(Ordering::Relaxed);
+    assert_eq!(wrong, 0, "{wrong} of 32 conversions failed or differ");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "scratch left");
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A read that fails or comes back short is an error, never fewer rows.

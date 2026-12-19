@@ -19,6 +19,19 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- Two `rete convert --subject-layout shape` runs sharing a scratch folder (by
+  default the output's folder) wrote to the same scratch file: one could fail
+  with "No such file", or end with exit 0 and a corrupt `0x09` file. Each run
+  now names its own, and so do the typed-values and CSR scratch files, whose
+  names were told apart by the process id alone, which two containers can
+  share. Check `0x09` files that 0.9.0 converted side by side with
+  `rete verify`.
+- Joins over a remote `0x09` file read the shape order one probe at a time,
+  so card queries took up to twice as long as on the same graph in `0x08`
+  (ror 2.4 s against 4.7 s at 50 ms a request). A window of probes now reads
+  its map blocks, tile leaves and frames in one batch each, and the columns a
+  lookup decodes are kept for the next one (32 MiB). The same queries now
+  take as long as on `0x08` or less (ror 2.2 s); answers are unchanged.
 - The plaza's bioexplora page answers queries again. Its file stores the photos
   as blobs since #646, which the plaza's 0.7.8 engine refused.
 - The catalog check reads `0x09` headers, and counts the postings full-text

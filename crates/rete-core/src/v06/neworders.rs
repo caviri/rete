@@ -352,6 +352,24 @@ pub(super) fn spill_seq() -> u64 {
     SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A scratch file name of its own for `stem`: the directory may be shared with
+/// another process (two conversions into one folder), even one with the same pid
+/// (two containers), so the clock is part of it.
+pub(crate) fn scratch_name(stem: &str) -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    return format!(
+        "{stem}-{}-{:x}-{}.data",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+        spill_seq()
+    );
+    // A browser build has no scratch directory: the name is never a file's.
+    #[cfg(target_arch = "wasm32")]
+    return format!("{stem}.data");
+}
+
 /// Record the size of this order's sort runs in the build record's
 /// `scratch_peak_bytes` (a lower bound, sampled once the runs are written, as the
 /// external build samples its own). Only the files named `tag…` are counted: the

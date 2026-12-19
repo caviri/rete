@@ -510,7 +510,7 @@ pub(crate) fn build(
     // | escape tiles | map blocks, so the map can point into the rest).
     // Streamed into `spill_dir` when available (`extbuild` / `convert`), else in RAM.
     let mut data = match spill_dir {
-        Some(dir) => Sink::new(false, dir, "shape.data")?,
+        Some(dir) => Sink::new(false, dir, &crate::v06::neworders::scratch_name("shape"))?,
         None => Sink::Mem(Vec::new()),
     };
     let mut data_len = 0u64;
