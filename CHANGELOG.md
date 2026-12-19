@@ -5,6 +5,15 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-19
+
+0.9.1 is a fix release. `FILTER NOT EXISTS` over a group with a `FILTER` on an
+outer variable returned wrong answers (#551). Two `0x09` conversions sharing a
+folder could write a corrupt file with exit 0: check `0x09` files that 0.9.0
+converted side by side with `rete verify`. Joins over a remote `0x09` file made
+more requests than on the same graph in `0x08`. Files written by 0.9.0 read the
+same, and nothing in the format changes.
+
 ### Added
 
 - Playground: each dataset in the picker shows its file format (`0x05`–`0x09`)
@@ -24,11 +33,12 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   FILTER(?w > ?v) }`, the usual way to ask for the largest value, returned
   every `?x` (#551). The group was evaluated once, alone, where `?v` has no
   value. A group whose `FILTER`, `BIND`, `OPTIONAL` condition or nested
-  `EXISTS` reads the outer row is now evaluated for each row, with that row's
-  values, in every engine (CLI, libraries, browser). Other groups run as
-  before. Such a query costs one look into the group per outer row, so over a
-  large pattern `MINUS` or a subquery with `MAX` is still the faster way to
-  ask.
+  `EXISTS` reads the outer row now sees that row's values, in every engine
+  (CLI, libraries, browser). Other groups run as before. When the group is one
+  `FILTER` over patterns, the patterns are still evaluated once: on a million
+  values the query above takes 1.5 s, and the largest value of each item
+  (`?o :item ?i ; :v ?w FILTER(?w > ?v)`) 2.2 s. A sub-select with `MAX`
+  answers the first in 0.05 s and is still the faster way to ask.
 - Two `rete convert --subject-layout shape` runs sharing a scratch folder (by
   default the output's folder) wrote to the same scratch file: one could fail
   with "No such file", or end with exit 0 and a corrupt `0x09` file. Each run
@@ -38,10 +48,12 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   `rete verify`.
 - Joins over a remote `0x09` file read the shape order one probe at a time,
   so card queries took up to twice as long as on the same graph in `0x08`
-  (ror 2.4 s against 4.7 s at 50 ms a request). A window of probes now reads
-  its map blocks, tile leaves and frames in one batch each, and the columns a
-  lookup decodes are kept for the next one (32 MiB). The same queries now
-  take as long as on `0x08` or less (ror 2.2 s); answers are unchanged.
+  (ror: 2.3 s on `0x08`, 4.7 s on `0x09`, at 50 ms a request). A window of
+  probes now reads its map blocks, tile leaves and frames in one batch each,
+  and the columns a lookup decodes are kept for the next one (32 MiB). The
+  same queries now take as long as on `0x08` (ror 2.2 s, bph 5.4 s against
+  5.4 s, tracking 2.7 s against 2.8 s, swissubase 14.4 s against 13.4 to
+  14.2 s); answers are unchanged.
 - Playground: **Copy share URL** on a Cypher or GQL query, or on any tab other
   than SPARQL, copies the link to that view. It copied the dataset's preview
   page, which opens the SPARQL tab without the query (#637).

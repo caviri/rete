@@ -1248,7 +1248,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "rete-cli"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "rete-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aes-gcm",
  "bech32",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "rete-python"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "pyo3",

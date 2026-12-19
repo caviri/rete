@@ -165,11 +165,15 @@ looked up per row instead). A group with an expression that names a variable
 bound outside it is different, because that expression has no value without the
 row: `?x :v ?v FILTER NOT EXISTS { ?o :v ?w FILTER(?w > ?v) }`, and the same in
 a `BIND`, in the condition of an `OPTIONAL`, or in an `EXISTS` nested in one.
-Such a group is evaluated for each row, with the row's values put in first
-(SPARQL §18.6), once per distinct combination of them, and it stops at its
-first solution. That is one look into the group per row: fine for thousands of
-rows, slow for millions, where `MINUS` or a sub-select with `MAX` asks the same
-in one pass.
+When such a group is one `FILTER` over patterns, the patterns are still
+evaluated once, their solutions grouped by the variables they share with the
+rows, and each row runs the `FILTER` over its group until a solution passes.
+On a million values the query above takes 1.5 s (a sub-select with `MAX`
+0.05 s), and the largest value of each item, `?x :item ?i ; :v ?v FILTER NOT
+EXISTS { ?o :item ?i ; :v ?w FILTER(?w > ?v) }`, 2.2 s. Any other such group
+(the expression in a `BIND`, in an `OPTIONAL`'s condition, in a nested group)
+is evaluated for each distinct row, with the row's values put in first (SPARQL
+§18.6): fine for thousands of rows, slow for millions.
 
 A sub-select's rows enter the outer query as dictionary ids, never resolved to
 strings in between. It is still not a cost-based optimizer over the whole
