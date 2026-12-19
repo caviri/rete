@@ -159,6 +159,18 @@ is looked up once per row instead of being evaluated whole and hash-joined.
 `<work> frbr:partOf+ ?j . ?j a fabio:Journal ; dcterms:title ?t` reads the
 three containers of one work, not every journal of the file.
 
+**`EXISTS` groups.** The group of a `FILTER (NOT) EXISTS { … }` is evaluated
+once, and each row is tested against its solutions (a large single pattern is
+looked up per row instead). A group with an expression that names a variable
+bound outside it is different, because that expression has no value without the
+row: `?x :v ?v FILTER NOT EXISTS { ?o :v ?w FILTER(?w > ?v) }`, and the same in
+a `BIND`, in the condition of an `OPTIONAL`, or in an `EXISTS` nested in one.
+Such a group is evaluated for each row, with the row's values put in first
+(SPARQL §18.6), once per distinct combination of them, and it stops at its
+first solution. That is one look into the group per row: fine for thousands of
+rows, slow for millions, where `MINUS` or a sub-select with `MAX` asks the same
+in one pass.
+
 A sub-select's rows enter the outer query as dictionary ids, never resolved to
 strings in between. It is still not a cost-based optimizer over the whole
 algebra (only within a basic graph pattern), and the benchmark page separates
