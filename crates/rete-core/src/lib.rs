@@ -130,6 +130,7 @@ pub mod triple_terms;
 pub mod triples;
 pub mod typed_values;
 mod union_scan;
+pub mod update;
 pub mod v06;
 #[doc(hidden)]
 pub mod varint;

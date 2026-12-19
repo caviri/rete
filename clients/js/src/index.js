@@ -3,6 +3,7 @@
 // the same engine behind the CLI, the Python client, and the playground.
 // Mirrors the Python client's surface: Term parsing, clean IRIs (never
 // `<token>` syntax), and the same open()/build() entry points.
+import { localSession, workerSession } from "./local.js";
 import initWasm from "../vendor/pkg/rete_wasm.js";
 // A namespace import, for the two 0.8 scan exports: a named import of an export
 // an older vendored engine lacks would fail the whole module at load.
@@ -405,14 +406,31 @@ export class ResultRows {
   }
 }
 
-// Internal: how `federate()` reaches a graph's engine handle without making it
-// public. Not exported, so only this module can call it.
+function decodeQuery(env) {
+  switch (env.kind) {
+    case "select":
+      return env.rows.map((row) =>
+        Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Term.parse(v)])),
+      );
+    case "ask":
+      return env.boolean;
+    case "construct":
+      return env.triples.map((t) => t.map((tok) => Term.parse(tok)));
+    default:
+      throw new Error(`unexpected result kind: ${env.kind}`);
+  }
+}
+
+// Only this module can access the underlying WASM handle.
+const EDIT_HANDLE = Symbol("editHandle");
 const ADD_TO_FEDERATION = Symbol("addToFederation");
 
 export class Graph {
   #g;
   #remote;
   #warnings = [];
+
+  [EDIT_HANDLE]() { return this.#g; }
 
   [ADD_TO_FEDERATION](set, name) {
     if (this.#remote) set.add_remote(this.#g, name);
@@ -680,18 +698,7 @@ export class Graph {
    */
   query(query, opts = {}) {
     const env = this.queryRaw(query, opts);
-    switch (env.kind) {
-      case "select":
-        return env.rows.map((row) =>
-          Object.fromEntries(Object.entries(row).map(([k, v]) => [k, Term.parse(v)])),
-        );
-      case "ask":
-        return env.boolean;
-      case "construct":
-        return env.triples.map((t) => t.map((tok) => Term.parse(tok)));
-      default:
-        throw new Error(`unexpected result kind: ${env.kind}`);
-    }
+    return decodeQuery(env);
   }
 
   /**
@@ -1265,3 +1272,76 @@ export { ReteSource } from "./comunica.js";
  * instance the wrapper uses; strings in, JSON strings out.
  */
 export * as wasm from "../vendor/pkg/rete_wasm.js";
+
+/** A browser graph with persistent, origin-local changes. */
+export class LocalGraph {
+  #session;
+  #tail = Promise.resolve();
+  #closed = false;
+
+  constructor(session) {
+    this.#session = session;
+  }
+
+  contentHash() { return this.#session.hash; }
+
+  #call(op, ...args) {
+    if (this.#closed) return Promise.reject(new Error("LocalGraph is closed"));
+    const result = this.#tail.then(() => this.#session.execute(op, ...args));
+    this.#tail = result.catch(() => {});
+    return result;
+  }
+
+  async queryRaw(text, opts) {
+    try {
+      return await this.#call("queryRaw", text, opts);
+    } catch (error) {
+      if (error.name === "BudgetExceededError") throw new BudgetExceededError(error.message, error);
+      throw error;
+    }
+  }
+
+  async query(text, opts) { return decodeQuery(await this.queryRaw(text, opts)); }
+  update(text) { return this.#call("update", text); }
+  changes() { return this.#call("changes"); }
+  resetChanges() { return this.#call("resetChanges"); }
+  exportSidecar() { return this.#call("exportSidecar"); }
+
+  /** Replace all local edits with a trusted, standalone layout-2 sidecar. */
+  importSidecar(bytes) {
+    if (!(bytes instanceof Uint8Array)) return Promise.reject(new TypeError("Expected SQLite bytes"));
+    return this.#call("importSidecar", bytes);
+  }
+
+  close() {
+    if (this.#closed) return this.#tail;
+    const done = this.#call("close");
+    this.#closed = true;
+    return done;
+  }
+}
+
+const scriptURL = globalThis.document?.currentScript?.src;
+
+/** Open a persistent local view. Remote files are still read by range. */
+export async function openLocal(source, { storage = "sqlite-opfs", workerUrl } = {}) {
+  if (storage !== "sqlite-opfs" && storage !== "indexeddb") {
+    throw new TypeError('storage must be "sqlite-opfs" or "indexeddb"');
+  }
+  if (!globalThis.navigator?.locks || !globalThis.isSecureContext) {
+    throw new Error("openLocal requires a secure browser context with Web Locks");
+  }
+  if (typeof document !== "undefined") {
+    const url = workerUrl ?? new URL("./local-worker.js", scriptURL || import.meta.url);
+    return new LocalGraph(await workerSession(url, source, { storage }));
+  }
+  const graph = await open(source);
+  const handle = graph[EDIT_HANDLE]();
+  try {
+    const size = graph.stats()?.fileLength ?? source.byteLength;
+    return new LocalGraph(await localSession(graph, handle, size, storage));
+  } catch (error) {
+    handle.free();
+    throw error;
+  }
+}

@@ -4,19 +4,17 @@
 //! two together ([`rete_core::overlay`]): only the edits are held in memory.
 //! A standalone `.rete` is compiled only by `snapshot` (export), through the
 //! memory-bounded builder.
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure, Context};
 use clap::{Args, Subcommand};
 use rete_core::ingest::RawQuad;
-use rete_core::overlay::{canonical_token, Delta};
+use rete_core::overlay::Delta;
+use rete_core::update::{plan_update, EditError, EditSource};
 use rete_core::Rete;
 use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
-use spargebra::{GraphUpdateOperation, Query};
 
-use super::{graph_token, instantiate, instantiate_ground, scope_subject, scope_term};
 use crate::commands::range_source::{
     available_memory, open_local_budget, open_local_ranged, query_budget,
 };
@@ -99,21 +97,7 @@ impl LocalCommand {
     }
 }
 
-/// What one committed update changed: quads that entered and left the dataset.
-/// A request's operations run in order, so a quad inserted and then deleted by
-/// the same request counts once in each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct UpdateReceipt {
-    pub inserted: usize,
-    pub deleted: usize,
-}
-
-impl UpdateReceipt {
-    /// Inserted plus deleted.
-    pub fn changes(&self) -> usize {
-        self.inserted + self.deleted
-    }
-}
+pub use rete_core::update::UpdateReceipt;
 
 /// Why a [`LocalGraph`] call failed, for callers that react differently.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -251,37 +235,21 @@ impl LocalGraph {
         db.pragma_update(None, "synchronous", "FULL")?;
         // Acquire the writer slot BEFORE looking up any WHERE bindings.
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let base = self.open_base()?;
+        let mut base = self.open_base()?;
         let max = self.max_edits;
         let rows = check(&tx, &base, &self.base, true)?;
-        let mut writer = Writer {
+        let source = SqlEdits {
             db: &tx,
             lookup: None,
-            laid: rows == 0,
-            current: Some(base.rete),
-            committed: None,
-            rows,
-            private: HashMap::new(),
-            stale: false,
-            receipt: UpdateReceipt {
-                inserted: 0,
-                deleted: 0,
-            },
-            max,
         };
-        for op in &parsed.operations {
-            writer.run_op(op)?;
-        }
-        let private = std::mem::take(&mut writer.private);
-        let receipt = writer.receipt;
-        drop(writer);
-        // The rows after this request; it may not grow them past the limit.
-        let after = private.values().fold(rows as i64, |n, e| {
-            n + i64::from(e.present != e.in_base) - i64::from(e.had_row)
-        });
-        if after > max as i64 && after > rows as i64 {
-            return Err(too_many_edits(max));
-        }
+        let patch =
+            plan_update(&mut base.rete, source, rows, &parsed, max).map_err(|e| match e
+                .downcast_ref::<EditError>()
+            {
+                Some(EditError::Rejected(_)) => rejected(e),
+                Some(EditError::Limit(max)) => too_many_edits(*max),
+                _ => e,
+            })?;
         {
             let mut upsert = tx.prepare(
                 "INSERT INTO quad_edits VALUES (?1,?2,?3,?4,?5)
@@ -289,18 +257,18 @@ impl LocalGraph {
             )?;
             let mut delete =
                 tx.prepare("DELETE FROM quad_edits WHERE s=?1 AND p=?2 AND o=?3 AND g=?4")?;
-            for ((s, p, o, g), edit) in &private {
+            for ((s, p, o, g), edit) in &patch.changes {
                 let g = g.as_deref().unwrap_or("");
                 // A row records a difference from the base, nothing else.
-                if edit.present == edit.in_base {
+                if edit.is_none() {
                     delete.execute(params![s, p, o, g])?;
                 } else {
-                    upsert.execute(params![s, p, o, g, edit.present])?;
+                    upsert.execute(params![s, p, o, g, edit])?;
                 }
             }
         }
         tx.commit()?;
-        Ok(receipt)
+        Ok(patch.receipt)
     }
 
     /// Pin an immutable, queryable view of the latest committed state: the
@@ -505,60 +473,17 @@ fn rows(db: &Connection, max: Option<usize>) -> anyhow::Result<Delta> {
     Ok(delta)
 }
 
-/// One update request: the committed state it started from, and its own
-/// changes, private until the transaction commits. A data-only request
-/// (`INSERT DATA`, `DELETE DATA`) looks up the rows it touches one by one;
-/// a WHERE or a CLEAR reads all of them and lays them over the base.
-struct Writer<'t> {
-    /// The request's transaction (it holds the write lock).
+struct SqlEdits<'t> {
     db: &'t Connection,
-    /// The lookup of one row, prepared on first use.
     lookup: Option<rusqlite::Statement<'t>>,
-    /// The base, with the committed rows and the private changes made before
-    /// the last [`refresh`](Self::refresh) laid over it once `laid`. `None`
-    /// only after a failed refresh, which fails the request.
-    current: Option<Rete>,
-    /// `current` shows the committed rows.
-    laid: bool,
-    /// The committed rows, once read (by the first refresh).
-    committed: Option<Delta>,
-    /// How many rows are committed.
-    rows: usize,
-    /// Each quad this request changed.
-    private: HashMap<RawQuad, Edit>,
-    /// `private` has changes `current` does not show.
-    stale: bool,
-    /// Changes that altered the visible state, in order: a quad inserted and
-    /// then deleted by the request counts once in each.
-    receipt: UpdateReceipt,
-    max: usize,
 }
 
-/// A quad an update request changed.
-struct Edit {
-    /// Its latest membership.
-    present: bool,
-    /// The base holds it.
-    in_base: bool,
-    /// A committed row records it.
-    had_row: bool,
-}
-
-impl<'t> Writer<'t> {
-    fn rete(&self) -> anyhow::Result<&Rete> {
-        self.current
-            .as_ref()
-            .context("the request's view of the graph could not be rebuilt")
+impl<'t> EditSource for SqlEdits<'t> {
+    type Error = anyhow::Error;
+    fn all(&mut self, max: usize) -> anyhow::Result<Delta> {
+        rows(self.db, Some(max))
     }
-
-    /// The committed row of `quad`: its membership, if it was edited.
-    fn committed(&mut self, quad: &RawQuad) -> anyhow::Result<Option<bool>> {
-        if let Some(rows) = &self.committed {
-            return Ok(rows.get(quad));
-        }
-        if self.rows == 0 {
-            return Ok(None);
-        }
+    fn lookup(&mut self, quad: &RawQuad) -> anyhow::Result<Option<bool>> {
         let db: &'t Connection = self.db;
         let stmt = match &mut self.lookup {
             Some(stmt) => stmt,
@@ -576,217 +501,6 @@ impl<'t> Writer<'t> {
             Some(row) => Some(row.get::<_, bool>(0)?),
             None => None,
         })
-    }
-
-    /// Show the committed rows and the private changes in `current` (before
-    /// a WHERE or a CLEAR reads it).
-    fn refresh(&mut self) -> anyhow::Result<()> {
-        if self.laid && !self.stale {
-            return Ok(());
-        }
-        if self.committed.is_none() {
-            self.committed = Some(if self.rows == 0 {
-                Delta::new()
-            } else {
-                rows(self.db, Some(self.max))?
-            });
-        }
-        let mut delta = self.committed.clone().unwrap_or_default();
-        for (q, edit) in &self.private {
-            delta.set(q.clone(), edit.present);
-        }
-        let rete = self.current.take().context("no view of the graph")?;
-        self.current = Some(rete.with_delta(&delta).map_err(overlay_error)?);
-        self.laid = true;
-        self.stale = false;
-        Ok(())
-    }
-
-    /// Make `quad` present (`add`) or absent; a change that alters nothing
-    /// visible is not one (set semantics).
-    fn apply(&mut self, add: bool, quad: RawQuad) -> anyhow::Result<()> {
-        let (s, p, o, g) = quad;
-        let quad = (
-            canonical_token(s),
-            canonical_token(p),
-            canonical_token(o),
-            g.map(canonical_token),
-        );
-        let (now, in_base, had_row) = match self.private.get(&quad) {
-            Some(e) => (e.present, e.in_base, e.had_row),
-            // First touched by this request: `current` shows it as the
-            // committed state does, laid or not. A row is a difference from
-            // the base.
-            None => match self.committed(&quad)? {
-                Some(present) => (present, !present, true),
-                None => {
-                    let visible =
-                        self.rete()?
-                            .contains_quad(&quad.0, &quad.1, &quad.2, quad.3.as_deref());
-                    (visible, visible, false)
-                }
-            },
-        };
-        if now == add {
-            return Ok(());
-        }
-        // The request's own changes are held in memory too.
-        if !self.private.contains_key(&quad) && self.private.len() >= self.max {
-            return Err(too_many_edits(self.max));
-        }
-        self.private.insert(
-            quad,
-            Edit {
-                present: add,
-                in_base,
-                had_row,
-            },
-        );
-        self.stale = true;
-        if add {
-            self.receipt.inserted += 1;
-        } else {
-            self.receipt.deleted += 1;
-        }
-        Ok(())
-    }
-
-    fn run_op(&mut self, op: &GraphUpdateOperation) -> anyhow::Result<()> {
-        match op {
-            GraphUpdateOperation::InsertData { data } => {
-                let mut blanks = HashMap::new();
-                for mut q in data.iter().cloned() {
-                    scope_subject(&mut q.subject, &mut blanks);
-                    scope_term(&mut q.object, &mut blanks);
-                    let quad = (
-                        q.subject.to_string(),
-                        q.predicate.to_string(),
-                        q.object.to_string(),
-                        graph_token(&q.graph_name),
-                    );
-                    self.apply(true, quad)?;
-                }
-                Ok(())
-            }
-            GraphUpdateOperation::DeleteData { data } => {
-                for q in data {
-                    let quad = (
-                        q.subject.to_string(),
-                        q.predicate.to_string(),
-                        q.object.to_string(),
-                        graph_token(&q.graph_name),
-                    );
-                    self.apply(false, quad)?;
-                }
-                Ok(())
-            }
-            GraphUpdateOperation::DeleteInsert {
-                delete,
-                insert,
-                using,
-                pattern,
-            } => {
-                if using.is_some() {
-                    return Err(rejected(anyhow::anyhow!("USING is not supported")));
-                }
-                // The WHERE pattern evaluates against the current state
-                // (including earlier operations of this request).
-                self.refresh()?;
-                let query = Query::Select {
-                    dataset: None,
-                    pattern: (**pattern).clone(),
-                    base_iri: None,
-                }
-                .to_string();
-                let query = rete_core::spell_triple_terms(&query);
-                let rete = self.rete()?;
-                let (_vars, solutions) = rete_core::eval_sparql(rete, &query)
-                    .map_err(|e| rejected(anyhow::anyhow!("WHERE evaluation: {e}")))?;
-                ensure!(
-                    !rete.index_incomplete(),
-                    "reads of the base failed while evaluating WHERE; nothing was changed"
-                );
-                // Deletes for every solution first, then inserts (per the spec).
-                for sol in &solutions {
-                    for tpl in delete {
-                        if let Some(quad) = instantiate_ground(tpl, sol) {
-                            self.apply(false, quad)?;
-                        }
-                    }
-                }
-                for sol in &solutions {
-                    // Blank nodes in INSERT templates mint fresh nodes per
-                    // solution (never reuse a label from the data).
-                    let mut minted = HashMap::new();
-                    for tpl in insert {
-                        if let Some(quad) = instantiate(tpl, sol, &mut minted) {
-                            self.apply(true, quad)?;
-                        }
-                    }
-                }
-                Ok(())
-            }
-            GraphUpdateOperation::Clear { graph, .. }
-            | GraphUpdateOperation::Drop { graph, .. } => {
-                use spargebra::algebra::GraphTarget;
-                self.refresh()?;
-                let rete = self.rete()?;
-                // Every visible quad of the target becomes a deletion, so the
-                // edit limit bounds what is collected.
-                let room = self.max.saturating_sub(self.private.len());
-                let mut doomed: Vec<RawQuad> = Vec::new();
-                let mut keep = |q: RawQuad| -> Result<(), ()> {
-                    if doomed.len() > room {
-                        return Err(());
-                    }
-                    doomed.push(q);
-                    Ok(())
-                };
-                let walked = match graph {
-                    GraphTarget::DefaultGraph => {
-                        let mut out = Ok(());
-                        rete.dump_each(None, |s, p, o| {
-                            if out.is_ok() {
-                                out = keep((s.into(), p.into(), o.into(), None));
-                            }
-                        });
-                        out
-                    }
-                    GraphTarget::NamedNode(n) => {
-                        let name = canonical_token(n.to_string());
-                        let mut out = Ok(());
-                        rete.dump_each(Some(&name), |s, p, o| {
-                            if out.is_ok() {
-                                out = keep((s.into(), p.into(), o.into(), Some(name.clone())));
-                            }
-                        });
-                        out
-                    }
-                    GraphTarget::NamedGraphs => rete.for_each_quad(&mut |q: RawQuad| match q.3 {
-                        Some(_) => keep(q),
-                        None => Ok(()),
-                    }),
-                    GraphTarget::AllGraphs => rete.for_each_quad(&mut keep),
-                };
-                if walked.is_err() {
-                    return Err(too_many_edits(self.max));
-                }
-                ensure!(
-                    !rete.index_incomplete(),
-                    "reads of the base failed while listing the quads to clear; nothing was changed"
-                );
-                for quad in doomed {
-                    self.apply(false, quad)?;
-                }
-                Ok(())
-            }
-            // Graphs exist implicitly (a graph is its quads), so CREATE is a
-            // no-op that succeeds.
-            GraphUpdateOperation::Create { .. } => Ok(()),
-            GraphUpdateOperation::Load { .. } => Err(rejected(anyhow::anyhow!(
-                "LOAD is not supported (ingest with `rete build`)"
-            ))),
-        }
     }
 }
 

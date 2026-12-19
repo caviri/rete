@@ -436,6 +436,22 @@ export class Graph {
         }
     }
     /**
+     * Base content hash, unchanged by local edits.
+     * @returns {string}
+     */
+    content_hash() {
+        let deferred1_0;
+        let deferred1_1;
+        try {
+            const ret = wasm.graph_content_hash(this.__wbg_ptr);
+            deferred1_0 = ret[0];
+            deferred1_1 = ret[1];
+            return getStringFromWasm0(ret[0], ret[1]);
+        } finally {
+            wasm.__wbindgen_free(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
      * The graph as a CSR (`direction`: `"out"` or `"in"`, `simple`).
      * @param {string} options
      * @returns {CsrArrays}
@@ -657,6 +673,36 @@ export class Graph {
             const ptr1 = passStringToWasm0(_var, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len1 = WASM_VECTOR_LEN;
             const ret = wasm.graph_partition_plan(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    /**
+     * Compute [inserted, deleted, patch] as JSON. A null membership in
+     * the patch removes a stored edit. Reapply committed rows with
+     * set_delta before querying: planning clears the query overlay.
+     * @param {string} rows
+     * @param {string} text
+     * @returns {string}
+     */
+    plan_update(rows, text) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(rows, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.graph_plan_update(this.__wbg_ptr, ptr0, len0, ptr1, len1);
             var ptr3 = ret[0];
             var len3 = ret[1];
             if (ret[3]) {
@@ -1112,6 +1158,19 @@ export class Graph {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * Replace the query overlay with JSON [[ [s,p,o,g|null], present ], ...].
+     * Supply only differences from this base. An empty array resets the view.
+     * @param {string} rows
+     */
+    set_delta(rows) {
+        const ptr0 = passStringToWasm0(rows, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.graph_set_delta(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
         }
     }
     /**
@@ -1868,6 +1927,36 @@ export class RemoteGraph {
         }
     }
     /**
+     * Compute [inserted, deleted, patch] as JSON. A null membership in
+     * the patch removes a stored edit. Reapply committed rows with
+     * set_delta before querying: planning clears the query overlay.
+     * @param {string} rows
+     * @param {string} text
+     * @returns {string}
+     */
+    plan_update(rows, text) {
+        let deferred4_0;
+        let deferred4_1;
+        try {
+            const ptr0 = passStringToWasm0(rows, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len0 = WASM_VECTOR_LEN;
+            const ptr1 = passStringToWasm0(text, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+            const len1 = WASM_VECTOR_LEN;
+            const ret = wasm.remotegraph_plan_update(this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var ptr3 = ret[0];
+            var len3 = ret[1];
+            if (ret[3]) {
+                ptr3 = 0; len3 = 0;
+                throw takeFromExternrefTable0(ret[2]);
+            }
+            deferred4_0 = ptr3;
+            deferred4_1 = len3;
+            return getStringFromWasm0(ptr3, len3);
+        } finally {
+            wasm.__wbindgen_free(deferred4_0, deferred4_1, 1);
+        }
+    }
+    /**
      * The terms of these predicate ids (1-based), a JSON array.
      * @param {Uint32Array} ids
      * @returns {string}
@@ -2185,6 +2274,19 @@ export class RemoteGraph {
             return getStringFromWasm0(ptr1, len1);
         } finally {
             wasm.__wbindgen_free(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
+     * Replace the query overlay with JSON [[ [s,p,o,g|null], present ], ...].
+     * Supply only differences from this base. An empty array resets the view.
+     * @param {string} rows
+     */
+    set_delta(rows) {
+        const ptr0 = passStringToWasm0(rows, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.remotegraph_set_delta(this.__wbg_ptr, ptr0, len0);
+        if (ret[1]) {
+            throw takeFromExternrefTable0(ret[0]);
         }
     }
     /**

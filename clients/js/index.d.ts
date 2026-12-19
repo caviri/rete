@@ -604,3 +604,39 @@ export function openSealedSegments(
   first: number,
   segments: Uint8Array,
 ): Promise<Uint8Array>;
+
+/** Browser-only persistent edit store. Each backend has its own edits. */
+export interface LocalOptions {
+  /** Defaults to SQLite in OPFS. IndexedDB needs no SQLite runtime for queries and updates. */
+  storage?: "sqlite-opfs" | "indexeddb";
+  /** Same-origin URL for dist/local-worker.js when a bundler moves index.js. */
+  workerUrl?: string | URL;
+}
+
+export interface UpdateReceipt {
+  inserted: number;
+  deleted: number;
+}
+
+export class LocalGraph {
+  private constructor();
+  /** Hex content hash of the immutable base, shared by identical copies. */
+  contentHash(): string;
+  query(text: string, options?: QueryOptions): Promise<Row[] | boolean | Triple[]>;
+  queryRaw(text: string, options?: QueryOptions): Promise<unknown>;
+  update(text: string): Promise<UpdateReceipt>;
+  /** Current differences from the base, as RDF tokens. */
+  changes(): Promise<{ added: RawQuad[]; deleted: RawQuad[] }>;
+  /** Delete all edits for this base and backend. */
+  resetChanges(): Promise<void>;
+  exportSidecar(): Promise<Uint8Array>;
+  /** Replace edits with a trusted, checkpointed layout-2 SQLite sidecar. */
+  importSidecar(bytes: Uint8Array): Promise<void>;
+  /** Finish pending calls and release resources. Keeps persistent edits. */
+  close(): Promise<void>;
+}
+
+export function openLocal(
+  source: Uint8Array | ArrayBuffer | string,
+  options?: LocalOptions,
+): Promise<LocalGraph>;

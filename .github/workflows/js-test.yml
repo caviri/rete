@@ -8,6 +8,7 @@ on:
     branches: [main, "release-*"]
     paths:
       - "clients/js/**"
+      - "tests/gate/local-edits.mjs"
       - "clients/comunica/**"
       - "crates/rete-wasm/**"
       - "crates/rete-core/**"
@@ -15,6 +16,7 @@ on:
   pull_request:
     paths:
       - "clients/js/**"
+      - "tests/gate/local-edits.mjs"
       - "clients/comunica/**"
       - "crates/rete-wasm/**"
       - "crates/rete-core/**"
@@ -54,6 +56,10 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm test
+      - name: Edit a local and a ranged graph in a browser
+        run: |
+          npm ci --prefix tests/gate --no-audit --no-fund
+          docker run --rm -v "$PWD:/work" -w /work mcr.microsoft.com/playwright:v1.49.0-jammy node tests/gate/local-edits.mjs
       # rete-graph-comunica runs on the rete-graph just built. rete-graph is its
       # peer and stays out of its lockfile (the same tag publishes both), so the
       # packed tarball is unpacked into its node_modules.
