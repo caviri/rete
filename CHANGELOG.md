@@ -19,6 +19,16 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- `FILTER (NOT) EXISTS` gave wrong answers when an expression inside its group
+  named a variable bound outside it: `?x :v ?v FILTER NOT EXISTS { ?o :v ?w
+  FILTER(?w > ?v) }`, the usual way to ask for the largest value, returned
+  every `?x` (#551). The group was evaluated once, alone, where `?v` has no
+  value. A group whose `FILTER`, `BIND`, `OPTIONAL` condition or nested
+  `EXISTS` reads the outer row is now evaluated for each row, with that row's
+  values, in every engine (CLI, libraries, browser). Other groups run as
+  before. Such a query costs one look into the group per outer row, so over a
+  large pattern `MINUS` or a subquery with `MAX` is still the faster way to
+  ask.
 - Two `rete convert --subject-layout shape` runs sharing a scratch folder (by
   default the output's folder) wrote to the same scratch file: one could fail
   with "No such file", or end with exit 0 and a corrupt `0x09` file. Each run
@@ -32,6 +42,9 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
   its map blocks, tile leaves and frames in one batch each, and the columns a
   lookup decodes are kept for the next one (32 MiB). The same queries now
   take as long as on `0x08` or less (ror 2.2 s); answers are unchanged.
+- Playground: **Copy share URL** on a Cypher or GQL query, or on any tab other
+  than SPARQL, copies the link to that view. It copied the dataset's preview
+  page, which opens the SPARQL tab without the query (#637).
 - The plaza's bioexplora page answers queries again. Its file stores the photos
   as blobs since #646, which the plaza's 0.7.8 engine refused.
 - The catalog check reads `0x09` headers, and counts the postings full-text

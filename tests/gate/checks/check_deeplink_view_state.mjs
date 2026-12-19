@@ -339,6 +339,36 @@ const main = async () => {
   await shPage.close();
   evidence.sharePage = { plainShare, stateShare };
 
+  // ── 8b. a share page forwards to the SPARQL tab, so a Cypher or GQL query is
+  //       shared as the deep link, and the recipient gets the query back (#637). ─
+  evidence.shareTabs = {};
+  for (const [mode, param, box, text] of [
+    ["cypher", "cq", "cq", "MATCH (n) RETURN n LIMIT 3"],
+    ["gql", "gq", "gq", "MATCH (n) RETURN n LIMIT 2"],
+  ]) {
+    const tPage = await open(`#dataset=causal&mode=${mode}&${param}=${encodeURIComponent(text)}`);
+    await tPage.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: `http://localhost:${PGPORT}` });
+    await tPage.waitForFunction((id) => !!(document.getElementById(id) || {}).value, box, { timeout: 30000 })
+      .catch(() => failures.push(`share ${mode}: the query did not load from its own link`));
+    await tPage.evaluate(() => document.getElementById("shareBtn").click());
+    await tPage.waitForTimeout(400);
+    const shared = await tPage.evaluate(() => navigator.clipboard.readText().catch(() => "READ_FAILED"));
+    await tPage.close();
+    const at = shared.indexOf("#");
+    const got = at < 0 ? new URLSearchParams() : new URLSearchParams(shared.slice(at + 1));
+    if (!/playground\.html#/.test(shared) || got.get("mode") !== mode || got.get(param) !== text) {
+      failures.push(`share ${mode}: Share handed out a link that drops the ${mode} query (got "${shared.slice(0, 160)}")`);
+      evidence.shareTabs[mode] = { shared };
+      continue;
+    }
+    const back = await open(shared.slice(at));
+    await back.waitForFunction((id) => !!(document.getElementById(id) || {}).value, box, { timeout: 30000 }).catch(() => {});
+    const restored = await back.evaluate((id) => (document.getElementById(id) || {}).value || "", box);
+    await back.close();
+    if (restored.trim() !== text) failures.push(`share ${mode}: the shared link restored "${restored.slice(0, 80)}", expected "${text}"`);
+    evidence.shareTabs[mode] = { shared, restored };
+  }
+
   // ── 9. an unknown / hostile parameter value must be ignored, not applied ────
   const hostile = await open("#dataset=causal&mode=sparql&strategy=../../etc&view=<script>&round=99x&union=maybe");
   const hState = await toolbar(hostile);
