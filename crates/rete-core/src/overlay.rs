@@ -180,10 +180,18 @@ impl Rete {
     /// delta with other edits is not checked against the file, so its count is
     /// off by those. The header's `content_hash` stays the file's, since it
     /// names the file's bytes; [`view_id`](Self::view_id) names the view.
-    pub fn with_delta(self, delta: &Delta) -> Result<Rete, OverlayError> {
-        let mut rete = self.without_delta();
+    pub fn with_delta(mut self, delta: &Delta) -> Result<Rete, OverlayError> {
+        self.set_delta(delta)?;
+        Ok(self)
+    }
+
+    /// Replace the visible edits while retaining the open file and its range cache.
+    /// An invalid replacement leaves the unedited base.
+    pub fn set_delta(&mut self, delta: &Delta) -> Result<(), OverlayError> {
+        self.clear_delta();
+        let rete = self;
         if delta.is_empty() {
-            return Ok(rete);
+            return Ok(());
         }
         // Terms first: an object id of a promoted subject-only term is known
         // only once every new term is counted.
@@ -274,12 +282,17 @@ impl Rete {
             rete.named_graphs =
                 NamedGraphsSlot::Overlay(Box::new(OverlayNamed::new(base, &rete.dict, named)));
         }
-        Ok(rete)
+        Ok(())
     }
 
     /// This file without the delta [`with_delta`](Self::with_delta) laid
     /// over it (as it was opened). A file without one is returned as it is.
     pub fn without_delta(mut self) -> Rete {
+        self.clear_delta();
+        self
+    }
+
+    pub(crate) fn clear_delta(&mut self) {
         if let Some(view) = self.dict.overlay.as_ref().and_then(|ov| ov.view.as_ref()) {
             self.header.quad_count = view.quad_count;
             self.header.term_count = view.term_count;
@@ -297,7 +310,6 @@ impl Rete {
                 self.named_graphs = o.base;
             }
         }
-        self
     }
 
     /// Heap bytes the delta laid over this file holds: its terms and maps,
