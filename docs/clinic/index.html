@@ -241,6 +241,15 @@
               <button data-graph="rooms" aria-pressed="false">Rooms</button>
               <button data-graph="both" aria-pressed="false">Both</button>
             </div>
+            <button
+              id="showBuilding"
+              data-icon="building"
+              aria-pressed="false"
+              aria-controls="clinic"
+              title="Clinic building view"
+            >
+              Building
+            </button>
             <small id="backend"></small><span class="pill" id="state">Opening</span>
           </div>
           <div class="colorbar">
@@ -263,7 +272,7 @@
               <canvas
                 id="network"
                 tabindex="0"
-                aria-label="Clinic graph. Drag to pan. Use arrow keys to select a node and Enter to inspect its triples."
+                aria-label="Clinic graph. Drag to pan. Pinch or scroll to zoom. Tap a node to inspect it. Use arrow keys to select a node and Enter to inspect its triples."
               ></canvas>
               <div class="zoom">
                 <button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
@@ -271,7 +280,11 @@
                 <button id="fit" title="Fit graph" aria-label="Fit graph" data-icon="expand"></button>
               </div>
               <div id="tip" hidden></div>
-              <div class="legend"><span>Latest links</span> <b>Scroll to zoom · Click to inspect</b></div>
+              <div class="legend">
+                <span>Latest links</span>
+                <b>Scroll to zoom · Click to inspect</b>
+                <b class="touchHint">Pinch to zoom · Drag to pan · Tap a node</b>
+              </div>
             </div>
             <div class="plot" id="roomsPlot" hidden></div>
           </div>

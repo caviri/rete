@@ -76,6 +76,9 @@ export function createPanes(frame) {
   gestures(document.getElementById("panes"));
   return {
     show,
+    get compact() {
+      return media.matches;
+    },
     get current() {
       return current;
     },

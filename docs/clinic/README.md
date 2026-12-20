@@ -25,7 +25,14 @@ links skip the welcome screen.
 
 On narrow screens, swipe left on the clinic scene to see **Rete Dev**, then
 swipe right on the developer toolbar to return. The two tabs also switch views.
-You can still drag the graph or scroll the activity columns within a view.
+In **IT database**, **Simulation** and **Ontology**, spread two fingers to zoom
+in, pinch to zoom out and drag with one or two fingers to pan. Tap a node to
+inspect it. The fit button restores the full graph. Swiping inside the graph
+keeps you in Rete Dev.
+
+Choose **Building** in the inspector to see the whole clinic while the simulation
+continues. On a phone this takes you back to Clover Vet. Tap **Building** in
+the clinic to follow the active room again.
 
 ## Rete Dev
 
