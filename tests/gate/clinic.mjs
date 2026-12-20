@@ -41,6 +41,8 @@ try {
   await click('a[href="clinic/index.html?months=2#home"]');
   await ready();
   await page.waitForSelector("#homeTotal");
+  await page.waitForSelector("#tour[open]");
+  await click("#tourSkip");
   await page.goBack();
   await click('a[href="clinic/index.html"]');
   await ready();

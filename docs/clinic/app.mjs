@@ -1,3 +1,5 @@
+import { createPanes } from "./panes.mjs";
+import { setupTour } from "./tour.mjs";
 import { home, createRuleBrowser } from "./developer.mjs";
 import { shapes, createValidator } from "./limits.mjs";
 import { createInspector } from "./inspect.mjs";
@@ -213,6 +215,7 @@ function controls() {
   $("play").disabled = !graph || (busy && !playing);
   $("step").disabled = !graph || busy || playing || done;
   $("autoBuild").disabled = busy;
+  $("tourStart").disabled = busy || !graph;
   for (const day of $("days").children) day.disabled = busy && !playing;
   $("reset").disabled = !graph || busy || !week?.cursor;
   for (const b of all("[data-store]")) {
@@ -258,6 +261,7 @@ function report(error) {
   pause();
   text("error", error.message || String(error));
   $("error").hidden = false;
+  panes.show("dev");
   $("error").scrollIntoView({ block: "nearest" });
 }
 
@@ -720,7 +724,7 @@ $("play").onclick = async () => {
   if (playing) return pause();
   if (!["week", "ontology", "benchmarks", "home", "shacl"].includes(activePage())) {
     history.replaceState(null, "", "#week");
-    navigate();
+    navigate(undefined, panes.current);
   }
   if (finished()) await reset();
   if (busy || finished()) return;
@@ -740,6 +744,7 @@ $("days").onclick = (e) => {
 };
 if (!inside("streams"))
   await new Promise((resolve) => $("clinic").addEventListener("load", resolve, { once: true }));
+const panes = createPanes($("clinic"));
 const renderStreams = createStreams(inside);
 const ward = createWard(inside, pause, showDetail);
 const scenes = createScenes(inside, pause, inspect);
@@ -1124,26 +1129,30 @@ function expand(value) {
 }
 $("expand").onclick = () => expand(!$("workspace").classList.contains("expanded"));
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") expand(false);
+  if (e.key === "Escape" && !$("tour").open) expand(false);
 });
 
 function openPage(page, id) {
   history.pushState(null, "", "#" + page);
   navigate(id);
 }
-function navigate(type) {
-  if (!["benchmarks", "week", "home", "shacl"].includes(activePage())) pause();
+function showSection(page) {
   for (const a of all("nav a")) {
     const id = a.hash.slice(1);
-    $(id).hidden = activePage() !== id;
+    $(id).hidden = page !== id;
     if ($(id).hidden) a.removeAttribute("aria-current");
     else a.setAttribute("aria-current", "page");
   }
+}
+
+function navigate(type, pane = "dev") {
+  if (!["benchmarks", "week", "home", "shacl"].includes(activePage())) pause();
+  showSection(activePage());
   renderPage(type);
   if (week && activePage() === "benchmarks") trace.draw(week.cursor);
   (activePage() === "files" ? $("fileQueries") : $("console")).append($("queryPanel"));
   document.querySelector(".rail").scrollTop = 0;
-  if (innerWidth <= 900 && location.hash) document.querySelector(".rail").scrollIntoView();
+  panes.show(pane);
 }
 $("timingLink").onclick = (event) => {
   event.preventDefault();
@@ -1155,13 +1164,25 @@ window.addEventListener("hashchange", () => navigate());
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && !config) pause();
 });
-navigate();
+navigate(undefined, activePage() === "week" ? "clinic" : "dev");
 let preferred = "sqlite-opfs";
 try {
   if (localStorage.getItem("clover-store") === "indexeddb") preferred = "indexeddb";
 } catch {}
 await switchStore(preferred);
-if (config && graph && !finished() && new URLSearchParams(location.search).get("play") === "day") {
+const params = new URLSearchParams(location.search);
+setupTour({
+  panes,
+  pause,
+  expand,
+  activePage,
+  showSection,
+  firstEvent: events[0],
+  welcome:
+    graph && !week.cursor && !params.has("play") && !params.has("measure") &&
+    ["", "#home", "#week"].includes(location.hash),
+});
+if (config && graph && !finished() && params.get("play") === "day") {
   $("speed").value = "day";
   $("play").click();
 }

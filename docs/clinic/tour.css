@@ -1,0 +1,140 @@
+/* The same workspaces stay mounted when a phone shows one at a time. */
+#panes { display: none }
+#tourStart { border-color: #9ccbb8; color: #075d49; background: #e0f6ea }
+#tourStart:hover { background: #caf0de }
+@media (max-width: 900px) {
+  #expand { display: none }
+  .banner.still .wrap { grid-template-columns: 1fr auto }
+  #panes {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    background: white;
+    touch-action: pan-y pinch-zoom;
+  }
+  #panes button {
+    flex: 1;
+    height: 44px;
+    border: 0;
+    border-radius: 0;
+    background: #f4f7f6;
+    color: #50635e;
+    font-size: 14px;
+    gap: 7px;
+  }
+  #panes button[aria-pressed=true] { background: #dff4eb; color: #075d49; box-shadow: inset 0 -3px #08745c }
+  #panes button:last-child[aria-pressed=true] { background: #101925; color: #77eacb; box-shadow: inset 0 -3px #61e2bd }
+  #panes img { image-rendering: pixelated }
+  #workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: max(510px, 100dvh - 220px);
+    overflow: clip;
+  }
+  #workspace > :is(.preview, .rail) {
+    grid-area: 1 / 1;
+    display: flex;
+    max-height: none;
+    min-height: 0;
+    transition: transform .24s ease, visibility .24s;
+  }
+  #workspace .preview iframe { height: 100%; min-height: 0 }
+  #workspace.show-dev .preview { transform: translateX(-100%); visibility: hidden }
+  #workspace:not(.show-dev) .rail { transform: translateX(100%); visibility: hidden }
+  #workspace .rail { scroll-padding-top: 0 }
+  #workspace .plot { height: clamp(295px, 40dvh, 390px) }
+  #workspace :is(.devnav, .config, .devhead, .tabs) { touch-action: pan-y pinch-zoom }
+  .lab:has(#tour[open]) :is(.hero, #panes) { position: static }
+  .lab:has(#tour[open]) #workspace > * { transition: none }
+}
+
+html:has(#tour[open]) { overflow: hidden }
+#tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: transparent;
+  overscroll-behavior: contain;
+}
+#tour::backdrop { background: transparent }
+#tour.welcome::backdrop { background: #071e26ad; backdrop-filter: blur(3px) }
+#spotlight {
+  position: absolute;
+  border-radius: 10px;
+  box-shadow: 0 0 0 3px #ffce65, 0 0 0 110vmax #061923bf;
+  pointer-events: none;
+  transition: top .22s, left .22s, width .22s, height .22s;
+}
+#tourCard {
+  position: absolute;
+  width: min(370px, 100% - 20px);
+  max-height: min(80%, 100% - 70px);
+  overflow: auto;
+  border-radius: 19px;
+  color: #123f35;
+  background: white;
+  box-shadow: 0 16px 70px #03182059;
+}
+#tour.welcome #tourCard {
+  display: grid;
+  grid-template-columns: 43% 1fr;
+  align-items: center;
+  top: 50% !important;
+  left: 50% !important;
+  transform: translate(-50%, -50%);
+  max-height: calc(100% - 28px);
+  width: min(800px, 100% - 32px);
+  background: #dff4eb;
+}
+#tourBuilding { display: block; width: 100%; image-rendering: pixelated }
+#tour:not(.welcome) #tourBuilding, #tour.welcome #spotlight { display: none }
+.tourBody { padding: 20px 23px 22px }
+.welcome .tourBody { padding: 27px 32px }
+.tourByline { display: flex; align-items: center; gap: 10px; color: #08745c; font-weight: 700; font-size: 14px }
+.tourByline img { image-rendering: pixelated }
+#tourClose {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+#tourClose:hover { background: #08745c12 }
+#tourTitle { margin: 10px 0 6px; line-height: 1.12; font-size: 24px; letter-spacing: -.04em }
+.welcome #tourTitle { font-size: clamp(28px, 4vw, 36px) }
+#tourCopy { line-height: 1.48; color: #35564d; margin: 0 0 19px; font-size: 15px }
+.welcome #tourCopy { font-size: 16px; margin: 12px 0 22px }
+.tourActions { display: flex; gap: 8px; align-items: center }
+.tourActions button { font-size: 14px; height: 42px; padding: 0 15px; white-space: nowrap }
+#tourSkip { background: transparent; border: 0; box-shadow: none; margin-right: auto; padding: 0 4px; color: #42665d }
+#tourSkip:hover { background: #08745c12 }
+#tourNext::after { content: "→"; font-size: 18px }
+@media (max-width: 720px) {
+  #tour.welcome #tourCard { display: block; width: min(398px, 100% - 28px) }
+  #tourBuilding { display: none }
+  .welcome .tourBody { padding: 26px }
+  .welcome .tourByline img { width: 64px; height: 64px }
+}
+@media (max-width: 400px), (max-height: 550px) {
+  .tourBody { padding: 12px 16px 15px }
+  .tourActions button { padding: 0 10px }
+  #tourTitle { font-size: 21px }
+  #tourCopy { font-size: 14px; margin-bottom: 12px }
+  .tourByline img { width: 32px; height: 32px }
+}
+@media (prefers-reduced-motion: reduce) {
+  #workspace > :is(.preview, .rail), #spotlight { transition: none }
+}
