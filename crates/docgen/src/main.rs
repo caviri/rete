@@ -56,6 +56,7 @@ const PAGES: &[(&str, &str)] = &[
     ("yasgui-guide.md", "SPARQL IDE — yasgui·wasm"),
     ("jupyterlite-guide.md", "JupyterLite — Python in the tab"),
     ("jslab-guide.md", "JS lab — rete × D3"),
+    ("clinic-guide.md", "Clover Vet — local graph updates"),
     ("atlas.md", "Historical atlas — SPARQL + GIS"),
     ("ask-the-graph.md", "Ask the graph — browser graphRAG"),
     ("football.md", "Football — match replays"),
@@ -2244,7 +2245,8 @@ mod tests {
     #[test]
     fn registry_and_sidebar_are_complete_unique_and_classified() {
         use std::collections::HashSet;
-        assert_eq!(super::PAGES.len(), 78);
+        assert_eq!(super::PAGES.len(), 79);
+        assert_eq!(super::parent_for("clinic-guide.md"), Some("apps.md"));
         let published: HashSet<_> = super::PAGES.iter().map(|p| p.0).collect();
         assert_eq!(published.len(), super::PAGES.len());
         assert_eq!(super::SECTIONS.len(), 4);

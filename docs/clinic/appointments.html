@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="stylesheet" href="clinic.css" />
+    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="runs.css" />
+    <title>Clover Vet · Appointments</title>
+  </head>
+  <body class="site">
+    <section id="stage" class="scene" aria-label="Clinic activity">
+      <button id="screen" aria-label="Enlarge scene" aria-expanded="false">
+        <canvas id="pixelRoom" width="480" height="480"></canvas>
+        <span id="enlarge"></span>
+      </button>
+      <div class="intro">
+        <div class="clinic-title">
+          <img class="clinic-logo" src="blondie-logo.png" alt="Blondie" />
+          <div>
+            <h1>Clover Vet</h1>
+            <p id="date">Monday, June 8</p>
+          </div>
+        </div>
+        <div class="caption">
+          <div class="location"><time id="sceneTime"></time><span id="room"></span></div>
+          <h2 id="action"></h2>
+          <p id="story"></p>
+        </div>
+        <div class="playback">
+          <button id="previous" aria-label="Previous scene" title="Previous scene"></button>
+          <button id="replay" title="Replay scene">Replay</button>
+          <button id="forward" aria-label="Next scene" title="Next scene"></button>
+          <button
+            id="building"
+            aria-pressed="false"
+            aria-label="Building view"
+            title="Keep the whole clinic in view"
+          >
+            <span>Building</span>
+          </button>
+          <button id="inpatients" aria-haspopup="dialog">Ward · 0/4</button
+          ><button id="inspectScene" aria-haspopup="dialog">Details</button
+          ><button id="latest" hidden>Latest</button>
+        </div>
+      </div>
+    </section>
+    <article class="appointments">
+      <div class="summary"><strong id="duty"></strong><span id="cash"></span><span id="balance"></span></div>
+      <div id="pressure" hidden></div>
+      <div id="jump"></div>
+      <div id="streams"></div>
+      <div id="complete"></div>
+    </article>
+    <dialog id="hospital">
+      <div class="heading">
+        <h2>Inpatient ward</h2>
+        <button id="closeWard">Close</button>
+      </div>
+      <canvas width="96" height="96" id="wardRoom"></canvas>
+      <div id="bedList"></div>
+    </dialog>
+  </body>
+</html>

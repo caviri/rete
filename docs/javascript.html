@@ -688,6 +688,8 @@ cache). Results are identical. To keep reads
 strictly sequential, set <code>globalThis.reteReadMany = null</code> before the first
 <code>open()</code>.</p>
 <h2 id="persistent-browser-edits">Persistent browser edits</h2>
+<p><a href="clinic-guide.html">Try persistent edits in Clover Vet</a>. Step through an update,
+inspect the deleted and inserted triples, then download a rebuilt graph.</p>
 <p>Use <code>openLocal</code> in a secure browser context (HTTPS or localhost) with Web
 Locks. It accepts bytes or an HTTP(S) URL. The base file stays immutable.
 A page starts a dedicated module worker. Calling from a dedicated worker

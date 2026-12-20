@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+  <head>
+  <!-- og:start (scripts/preview/inject_og.mjs) -->
+  <meta name="description" content="Run a fictional veterinary clinic in your browser. Watch each visit change an RDF graph, compare SQLite with IndexedDB and query the result with SPARQL." />
+  <link rel="canonical" href="https://caviri.github.io/rete/docs/clinic/index.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="rete" />
+  <meta property="og:title" content="Clover Vet — local graph updates in a veterinary clinic" />
+  <meta property="og:description" content="Run a fictional veterinary clinic in your browser. Watch each visit change an RDF graph, compare SQLite with IndexedDB and query the result with SPARQL." />
+  <meta property="og:url" content="https://caviri.github.io/rete/docs/clinic/index.html" />
+  <meta property="og:image" content="https://caviri.github.io/rete/og/doc/clinic-index.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Clover Vet — local graph updates in a veterinary clinic" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Clover Vet — local graph updates in a veterinary clinic" />
+  <meta name="twitter:description" content="Run a fictional veterinary clinic in your browser. Watch each visit change an RDF graph, compare SQLite with IndexedDB and query the result with SPARQL." />
+  <meta name="twitter:image" content="https://caviri.github.io/rete/og/doc/clinic-index.png" />
+  <meta name="rete:section" content="Explore in the browser" />
+  <!-- og:end -->
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clover Vet · Rete clinic simulator</title>
+    <link rel="stylesheet" href="timings.css" />
+    <link rel="icon" href="blondie-logo.png" />
+    <link rel="stylesheet" href="clinic.css" />
+    <link rel="stylesheet" href="workspace.css" />
+    <link rel="stylesheet" href="runs.css" />
+    <link rel="stylesheet" href="inspect.css" />
+    <link rel="stylesheet" href="developer.css" />
+    <script type="module" src="app.mjs"></script>
+  </head>
+  <body class="lab">
+    <aside class="banner">
+      <div class="wrap">
+        <a href="https://dotrete.io/" target="_blank" rel="noopener noreferrer"
+          >dotrete.io <span aria-hidden="true">↗</span></a
+        >
+        <div class="ticker">
+          <div id="message">
+            <span
+              >Follow Clover Vet for a week or a year as a static page updates a Rete graph in your browser.
+              Compare SQLite and IndexedDB, query the base and delta together, then rebuild the file locally.</span
+            >
+          </div>
+        </div>
+        <button id="expand" data-icon="expand" aria-label="Expand clinic" title="Expand clinic"></button
+        ><button id="motion" aria-label="Pause marquee" data-icon="pause"></button>
+      </div>
+    </aside>
+    <section class="runbar" aria-label="Run controls">
+      <button id="settings" aria-haspopup="dialog">Classic week ▾</button>
+      <span id="runDate"></span>
+      <select id="period" aria-label="Browse week" hidden></select>
+      <button id="nextDay" hidden>+ Day</button>
+      <button id="finish" hidden>Run to end</button><button id="stopJump" hidden>Stop after commit</button>
+      <label id="automatic" hidden><input type="checkbox" id="autopilot" checked />Auto decisions</label>
+      <span class="push"></span>
+      <button id="about" aria-haspopup="dialog">About this demo</button>
+      <button id="team" hidden>Team &amp; cash</button>
+    </section>
+    <main class="columns" id="workspace">
+      <section class="preview" aria-label="Clover Vet">
+        <iframe src="appointments.html" id="clinic" title="Clover Vet appointment book"></iframe>
+      </section>
+      <aside class="rail" aria-label="Developer tools">
+        <div class="devnav">
+          <span class="brand" data-icon="layers">Rete Dev</span>
+          <nav aria-label="Demo">
+            <a href="#home">Home</a>
+            <a href="#week">Inspector</a>
+            <a href="#ontology">Ontology</a><a id="constraints" href="#shacl">SHACL</a
+            ><a href="#history">History</a>
+            <a href="#benchmarks">Benchmarks</a>
+            <a href="#files">Files &amp; queries</a>
+          </nav>
+        </div>
+        <div class="config">
+          <div class="storage">
+            <div role="group" aria-label="Local storage">
+              <button data-store="sqlite-opfs" title="SQLite WASM in the origin private file system">
+                SQLite
+              </button>
+              <button data-store="indexeddb">IndexedDB</button>
+            </div>
+          </div>
+
+          <a id="timingLink" href="#benchmarks" data-icon="chart">Timing log</a>
+          <label class="auto"><input type="checkbox" id="autoBuild" />Rebuild after each event</label>
+        </div>
+        <div id="notice" role="status" hidden></div>
+        <div id="error" role="alert" hidden></div>
+        <div id="historical" hidden><span id="historicalAt"></span><button id="live">Return to live</button></div>
+        <section id="home" class="devPage" hidden aria-label="Project home">
+          <div class="devIntro">
+            <img src="blondie-logo.png" alt="" width="64" height="64" />
+            <div>
+              <h1>How Clover Vet works</h1>
+              <p>
+                Follow a fictional clinic from check-in to checkout. Every event changes an RDF knowledge graph in
+                your browser.
+              </p>
+            </div>
+          </div>
+          <div class="pipeline">
+            <div><span>Base file</span><b id="homeBase"></b><small>starting triples</small></div>
+            <i>+</i>
+            <div>
+              <span>Local edits</span><b><span id="homeAdds"></span> <span id="homeRemoves"></span></b
+              ><small id="homeStore"></small>
+            </div>
+            <i>=</i>
+            <div><span>Current graph</span><b id="homeTotal"></b><small>triples</small></div>
+          </div>
+          <p>
+            Rete WASM reads the original <code>.rete</code> file and keeps a separate set of additions and
+            deletions. Switch between SQLite and IndexedDB to compare independent saves. The clinic runs on this
+            device without a database server.
+          </p>
+          <div class="liveExample">
+            <div class="devTitle">
+              <h2 id="homeEvent"></h2>
+              <button id="homeStep">Step</button>
+            </div>
+            <p id="homeAction"></p>
+            <pre id="homeTriples"></pre>
+          </div>
+          <div class="devGuide">
+            <a href="#week" data-icon="network"
+              ><div>
+                <strong>Inspector</strong
+                ><span
+                  >Watch the database and the simulation evolve. Select a node or log entry to inspect its
+                  triples.</span
+                >
+              </div></a
+            >
+            <a href="#ontology" data-icon="layers"
+              ><div>
+                <strong>Ontology</strong
+                ><span>Explore patients, lab samples, drug lots and their relationships.</span>
+              </div></a
+            >
+            <a href="#shacl" data-icon="code"
+              ><div>
+                <strong>SHACL</strong
+                ><span>Check the current graph against the clinic’s rules and download the shapes.</span>
+              </div></a
+            >
+            <a href="#history" data-icon="calendar"
+              ><div>
+                <strong>History</strong
+                ><span>Compare events or inspect a past graph without changing your save.</span>
+              </div></a
+            >
+            <a href="#benchmarks" data-icon="chart"
+              ><div>
+                <strong>Benchmarks</strong
+                ><span>Measure writes and rebuilds per event, day or week as the graph grows.</span>
+              </div></a
+            >
+            <a href="#files" data-icon="files"
+              ><div>
+                <strong>Files &amp; queries</strong
+                ><span>Run SPARQL, rebuild a snapshot or query weekly files together.</span>
+              </div></a
+            >
+          </div>
+          <p>
+            Use simulation settings for a longer hospital run with automatic decisions. All clinical and financial
+            data are fictional. <a href="https://dotrete.io" target="_blank" rel="noopener">Learn about Rete ↗</a>
+          </p>
+        </section>
+        <section id="shacl" class="devPage" hidden aria-labelledby="limitsTitle">
+          <div class="devTitle">
+            <h1 id="limitsTitle">SHACL shapes</h1>
+            <a id="downloadShapes" download="clover-shapes.ttl">Download .ttl ↓</a>
+          </div>
+          <p id="limitInfo"></p>
+          <div class="limitsGrid">
+            <span>Ward beds <b id="bedsUsed"></b></span><span>Intensive care <b id="icuUsed"></b></span
+            ><span>Waiting <b id="queueUsed"></b></span><span>Vet limit <b id="vetLimit"></b></span>
+          </div>
+          <div class="validation">
+            <button id="checkShapes" class="primary">Validate snapshot</button
+            ><span id="shapeReport" role="status"></span>
+          </div>
+          <div class="devTitle">
+            <h2>Rule explorer</h2>
+            <span id="ruleCount"></span>
+          </div>
+          <div class="ruleFilter">
+            <input
+              type="search"
+              id="shapeSearch"
+              aria-label="Search SHACL shapes"
+              placeholder="Find a rule or predicate"
+            /><select id="shapeType" aria-label="Filter shapes by record type">
+              <option value="">All record types</option>
+            </select>
+          </div>
+          <div id="shapeRows"></div>
+          <details>
+            <summary>View all SHACL Core shapes</summary>
+            <pre id="shapeText"></pre>
+          </details>
+        </section>
+        <section class="devPage" id="history" hidden>
+          <div id="past">
+            <div class="heading">
+              <h1>Graph history</h1>
+              <span id="historyRange"></span>
+            </div>
+            <p>Compare two points in the saved run. Open B to explore both graphs and query that moment.</p>
+            <label
+              >From A<input type="range" id="from" /><input type="number" id="numberA" aria-label="Start event"
+            /></label>
+            <label
+              >To B<input type="range" id="to" /><input type="number" id="numberB" aria-label="End event"
+            /></label>
+            <div id="diffInfo"></div>
+            <pre id="diffText"></pre>
+            <button class="primary" id="inspectPast">Inspect B</button>
+          </div>
+        </section>
+
+        <section id="week">
+          <div class="devhead">
+            <div id="graphs" role="group" aria-label="Graph view">
+              <button data-graph="database" aria-pressed="true">IT database</button>
+              <button data-graph="simulation" aria-pressed="false">Simulation</button>
+              <button data-graph="rooms" aria-pressed="false">Rooms</button>
+              <button data-graph="both" aria-pressed="false">Both</button>
+            </div>
+            <small id="backend"></small><span class="pill" id="state">Opening</span>
+          </div>
+          <div class="colorbar">
+            <button
+              type="button"
+              id="byAge"
+              aria-pressed="true"
+              title="Toggle between recent activity and record type"
+            >
+              Node activity
+            </button>
+            <div id="ageKey" title="Time since the node was last active, measured on the clinic clock">
+              <span>Now</span><span>1h</span><span>6h</span><span>1d</span><span>7d+</span>
+            </div>
+            <span id="unseen">Inactive</span><span id="typeKey" hidden>Colors by group</span>
+          </div>
+          <div id="plots">
+            <div class="plot" id="databasePlot">
+              <div id="netCount"></div>
+              <canvas
+                id="network"
+                tabindex="0"
+                aria-label="Clinic graph. Drag to pan. Use arrow keys to select a node and Enter to inspect its triples."
+              ></canvas>
+              <div class="zoom">
+                <button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+                <button id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+                <button id="fit" title="Fit graph" aria-label="Fit graph" data-icon="expand"></button>
+              </div>
+              <div id="tip" hidden></div>
+              <div class="legend"><span>Latest links</span> <b>Scroll to zoom · Click to inspect</b></div>
+            </div>
+            <div class="plot" id="roomsPlot" hidden></div>
+          </div>
+          <div class="tabs">
+            <button id="logTab" aria-pressed="true" data-icon="terminal">Event log</button>
+            <button id="queryTab" aria-pressed="false" data-icon="code">SPARQL endpoint</button>
+            <span id="logCount"></span>
+          </div>
+          <div id="feed" tabindex="0" aria-label="Clinic transactions, newest first"></div>
+          <div id="console" hidden></div>
+
+          <p class="note" id="persistence"></p>
+        </section>
+        <section id="ontology" hidden aria-label="Ontology explorer"></section>
+        <section id="benchmarks" hidden>
+          <h1>Storage benchmarks</h1>
+          <article class="panel" id="scheduleTest">
+            <div class="heading">
+              <h2 data-icon="clock">When to rebuild</h2>
+              <select id="trialScope" aria-label="Comparison workload"></select>
+            </div>
+            <p>
+              Replay the same events four times on an isolated copy. Every event is saved individually. Compare a
+              single snapshot after each event, day or week with one file per week. The final partial day or week
+              is included.
+            </p>
+            <div class="heading">
+              <button id="compare" class="primary" data-icon="play">Compare schedules</button
+              ><button id="cancelCompare" hidden>Stop test</button>
+              <button id="exportTrials" data-icon="download" hidden>Export comparison</button>
+            </div>
+            <p id="trialStatus" role="status"></p>
+            <div class="keyTime"><span>Save</span><span>Rebuild &amp; verify</span></div>
+            <div id="policies"></div>
+            <details>
+              <summary>How totals are calculated</summary>
+              <p>
+                Total is the sum of all save times and all verified snapshot times. Elapsed also includes loop and
+                progress reporting overhead. Setup, warm-up, cleanup and final graph comparison are excluded.
+                Builds count checkpoints. Weekly files repartition current records and rebuild only changed files.
+                All strategies generate files in memory, excluding downloads, archive storage and queries.
+              </p>
+            </details>
+          </article>
+          <article id="growth" class="panel">
+            <div class="heading">
+              <h2 data-icon="chart">Graph size &amp; latency</h2>
+              <button id="csv" data-icon="download" disabled>Export CSV</button>
+            </div>
+            <p>
+              Each save commits changes to local storage. With <strong>Rebuild after each event</strong> on, the
+              browser also reads the delta, merges the base, writes a new .rete file in memory and verifies every
+              triple.
+            </p>
+            <div id="traceSummary"></div>
+            <div class="axisBar">
+              <span id="traceCount"></span
+              ><select id="sizeAxis" aria-label="Graph size unit">
+                <option value="triples">Triples</option>
+                <option value="bytes">Snapshot KiB</option>
+              </select>
+            </div>
+            <div id="trends"></div>
+            <p id="traceNote"></p>
+            <details id="rawTiming">
+              <summary>Commit log</summary>
+              <div class="measureScroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Event</th>
+                      <th>Kind</th>
+                      <th>Triples</th>
+                      <th>KiB</th>
+                      <th>Save ms</th>
+                      <th>Build ms</th>
+                      <th>Total ms</th>
+                    </tr>
+                  </thead>
+                  <tbody id="traceRows"></tbody>
+                </table>
+              </div>
+              <div class="axisBar">
+                <button id="newer">Newer</button><span id="tracePage"></span><button id="older">Older</button>
+              </div>
+            </details>
+          </article>
+          <p>
+            Compare SQLite on OPFS with IndexedDB on isolated copies. These tests leave your current run and timing
+            log untouched.
+          </p>
+          <article class="panel">
+            <div class="heading">
+              <h2 data-icon="chart">Visit workload</h2>
+              <button class="primary" id="bench" data-icon="play">Run benchmark</button>
+            </div>
+            <p id="benchStatus" role="status">
+              Both stores run the same 15 events. Each commit is followed by a status query and a verified
+              snapshot.
+            </p>
+            <div id="results"></div>
+          </article>
+          <article class="panel">
+            <h2 data-icon="clock">What the timings include</h2>
+            <p>
+              Each update commits one visit event. Each read retrieves every visit status from the edited graph.
+              Measurements include worker messaging, storage access and Rete WASM execution. Setup and one warm-up
+              cycle are excluded.
+            </p>
+            <p>
+              The rebuild includes reading the delta, applying it to the original triples, encoding the file and
+              verifying every fact. Commit + rebuild excludes the separate schedule query. All bars share one
+              scale. Lower latency is better. Keep this tab active and run several times to see the effect of
+              browser and device load.
+            </p>
+          </article>
+        </section>
+        <section id="files" hidden>
+          <h1>Files &amp; queries</h1>
+          <p id="fileSummary"></p>
+          <div class="exports">
+            <article class="panel">
+              <h2 data-icon="database">Original file</h2>
+              <p id="original"></p>
+              <a class="button" href="clover.rete" download data-icon="download">Download base</a>
+            </article>
+            <article class="panel">
+              <h2 data-icon="files">Delta file</h2>
+              <p id="diff"></p>
+              <button id="delta" data-icon="download">Download delta</button>
+            </article>
+            <article class="panel">
+              <h2 data-icon="refresh">Full snapshot</h2>
+              <p id="snapshot"></p>
+              <button id="rebuild" class="primary" data-icon="refresh">Rebuild .rete</button>
+              <a class="button" id="save" download="clover-current.rete" data-icon="download" hidden
+                >Download snapshot</a
+              >
+            </article>
+          </div>
+          <p id="fileStatus" role="status"></p>
+          <article class="panel" id="weekly">
+            <div class="heading">
+              <h2 data-icon="files">Weekly files</h2>
+              <label><input type="checkbox" id="keepWeeks" /> Save at each week-end</label>
+            </div>
+            <p>
+              Keep each record in the week it first appeared. Later edits update that file. The original clinic
+              records live in week 1. Files are saved locally in IndexedDB for the selected store.
+            </p>
+            <div class="actions">
+              <button id="buildWeeks" data-icon="refresh">Build weekly files</button
+              ><button id="queryWeeks" data-icon="code">Query all weeks</button>
+            </div>
+            <p id="weekStatus" role="status"></p>
+            <div id="weeklyWarning"></div>
+            <div id="weekFiles"></div>
+          </article>
+          <div id="fileQueries">
+            <article id="queryPanel" class="panel">
+              <div class="heading">
+                <h2 data-icon="code">SPARQL endpoint</h2>
+                <select id="preset" aria-label="Query example">
+                  <option value="names">All patients · base + delta</option>
+                  <option value="removed">Removed facts · base + delta</option>
+                  <option value="weeklyVisits">Visit status · weekly files</option>
+                  <option value="weeklyCount">Count visits · weekly files</option>
+                  <option value="weeklyInvoices">Invoice balances · weekly files</option>
+                  <option value="messages">Calls &amp; emails · snapshot</option>
+                  <option value="due">Unpaid bills · snapshot</option>
+                  <option value="personnel">Staff cases · snapshot</option>
+                  <option value="issues">Equipment incidents · snapshot</option>
+                  <option value="ledger">Invoices · snapshot</option>
+                  <option value="pharmacy">Inventory · snapshot</option>
+                  <option value="cases">Complaints · snapshot</option>
+                  <option value="theatre">Surgery · snapshot</option>
+                  <option value="current">Visit status · snapshot</option>
+                </select>
+              </div>
+              <div id="endpoint" role="status"></div>
+              <p id="explain"></p>
+              <textarea id="sparql" aria-label="SPARQL query" rows="4" spellcheck="false"></textarea>
+              <div class="actions">
+                <button id="run" data-icon="play" class="primary">Run query</button
+                ><span id="queryInfo" role="status"></span>
+              </div>
+              <div id="rows"></div>
+              <details id="api">
+                <summary>Call the local endpoint</summary>
+                <p>
+                  Use <code>./sparql?source=weekly</code> for all weeks. The <code>X-Clover-Weeks</code> header
+                  lists contributions in week order. Each query runs independently per file. The weekly files are
+                  disjoint, so COUNT and SUM can merge. Use a snapshot for joins across weeks.
+                </p>
+                <p>
+                  Run this example in this page’s developer console. The service worker handles GET and POST inside
+                  this tab while the simulation is open. It returns SPARQL Results JSON for SELECT and ASK over the
+                  original file and the current delta.
+                </p>
+                <pre>
+const response = await fetch("./sparql", {
+  method: "POST",
+  headers: { "Content-Type": "application/sparql-query" },
+  body: "SELECT ?name WHERE { ?pet &lt;urn:clover:name&gt; ?name }"
+})
+console.log(await response.json())</pre
+                >
+              </details>
+              <details>
+                <summary>How can I use the downloaded files?</summary>
+                <p>
+                  The default graph of the delta contains net additions. The named graph
+                  <code>urn:clover:removed</code> records deletions. The graph
+                  <code>urn:clover:meta</code> identifies the base by content hash. This convention is specific to
+                  Clover Vet.
+                </p>
+                <p>
+                  With the Rete JavaScript client, use the two files as separate sources for append-only data like
+                  patient names. Federation merges per-file results. It cannot subtract deleted facts or join
+                  across files. Use the rebuilt snapshot for the current schedule.
+                </p>
+                <pre>
+import { federate } from "rete-graph"
+const { result } = await federate(
+  [baseBytes, deltaBytes],
+  "SELECT ?name WHERE { ?pet &lt;urn:clover:name&gt; ?name }"
+)</pre
+                >
+              </details>
+            </article>
+          </div>
+        </section>
+      </aside>
+    </main>
+    <section class="hero" aria-label="Weekly timeline">
+      <div class="controls">
+        <button id="play" class="primary" data-icon="play" disabled>Play week</button>
+        <button id="step" data-icon="step" disabled>Step</button>
+        <label class="speed"
+          ><select id="speed" aria-label="Playback speed">
+            <option value="1">1×</option>
+            <option value="2">2×</option>
+            <option value="4">4×</option>
+            <option value="8">8×</option>
+            <option value="32">32×</option>
+            <option id="daily" value="day" hidden>Day</option></select
+          ><i data-icon="down"></i
+        ></label>
+        <button
+          class="square"
+          id="reset"
+          data-icon="reset"
+          title="Reset this run"
+          aria-label="Reset this run"
+          disabled
+        ></button>
+        <div class="now" data-icon="clock"><span id="time">07:45</span></div>
+      </div>
+      <div class="timeline">
+        <div class="hist-key">
+          <strong>Events · 2h</strong><span class="operations">Operations</span><span class="contact">Inbox</span
+          ><span class="accounts">Payments</span><span class="others">Others</span>
+        </div>
+        <div id="days" role="group" aria-label="View a day's appointments"></div>
+      </div>
+    </section>
+    <footer class="devbar">
+      <div id="metrics" class="metrics"></div>
+      <div id="durations"></div>
+    </footer>
+
+    <dialog id="setup">
+      <form id="parameters">
+        <div class="heading">
+          <h2>Simulation settings</h2>
+          <button type="button" data-close aria-label="Close" data-icon="close"></button>
+        </div>
+        <label
+          >Duration<select id="duration">
+            <option value="0">Classic week</option>
+            <option value="1">1 month</option>
+            <option value="2">2 months</option>
+            <option value="3">3 months</option>
+            <option value="6">6 months</option>
+            <option value="12">1 year</option>
+          </select></label
+        >
+        <label
+          >Simulation<select id="engine">
+            <option value="hospital">Hospital · live schedule and SHACL</option>
+            <option value="hospital2">Hospital v2 · earlier saves</option>
+            <option value="legacy">Legacy calendar · older saves</option>
+          </select></label
+        ><label>Scenario<select id="mode"></select></label
+        ><label>Random seed<input id="seed" type="number" required min="0" max="9999999" step="1" /></label>
+        <p id="range"></p>
+        <p>
+          Each model, duration, scenario, seed and storage engine has its own local save. Opening an existing run
+          resumes it.
+        </p>
+        <button class="primary" type="submit">Open run</button>
+      </form>
+    </dialog>
+    <dialog id="decision">
+      <div class="heading">
+        <h2>Manager on call</h2>
+        <button data-close aria-label="Decide later" data-icon="close"></button>
+      </div>
+      <div id="choices"></div>
+    </dialog>
+
+    <dialog id="people">
+      <div class="heading">
+        <h2>Team &amp; cash</h2>
+        <button data-close aria-label="Close" data-icon="close"></button>
+      </div>
+      <div id="dashboard"></div>
+    </dialog>
+    <dialog id="description" aria-labelledby="aboutTitle">
+      <div class="heading">
+        <span class="clinicMark"
+          ><img src="blondie-logo.png" alt="" width="54" height="54" /><span
+            ><small>RETE · BROWSER LAB</small>
+            <h2 id="aboutTitle">Clover Vet</h2></span
+          ></span
+        ><button data-close aria-label="Close" data-icon="close"></button>
+      </div>
+      <p>
+        Run a fictional veterinary clinic for a week or up to a year. Choose Open hospital for triage, laboratory
+        results, inpatient care and insurance claims. Every booking, treatment and payment changes a knowledge
+        graph stored in this browser.
+      </p>
+      <div class="guide">
+        <b>01</b>
+        <div>
+          <strong>Follow the clinic</strong>
+          <p>
+            Press Play or Step. Each column keeps the whole run. Select a day to jump to it, or choose a past event
+            to replay its scene.
+          </p>
+        </div>
+        <b>02</b>
+        <div>
+          <strong>Trace a change</strong>
+          <p>
+            Simulation shows who did what. IT database shows the resulting triples. Scroll to zoom, then select a
+            node to inspect its connections. Open Details on a scene to see its exact update.
+          </p>
+        </div>
+        <b>03</b>
+        <div>
+          <strong>Measure the cost</strong>
+          <p>
+            Enable Rebuild after each event and open Benchmarks. Compare save and rebuild times as the graph grows,
+            then export the log.
+          </p>
+        </div>
+        <b>04</b>
+        <div>
+          <strong>Query across weeks</strong>
+          <p>
+            In Files &amp; queries, build weekly files or save them automatically. Choose Query all weeks to see
+            each file’s contribution.
+          </p>
+        </div>
+      </div>
+      <p>
+        SQLite and IndexedDB keep separate local saves. Reset clears this run, its measurements and its weekly
+        archive. The data is fictional.
+      </p>
+      <div class="heading">
+        <a href="https://dotrete.io/" target="_blank" rel="noopener noreferrer">dotrete.io ↗</a
+        ><button data-close class="primary">Back to clinic</button>
+      </div>
+    </dialog>
+    <dialog id="detail" aria-labelledby="detailTitle">
+      <div class="heading">
+        <h2 id="detailTitle"></h2>
+        <button id="closeDetail" class="square" aria-label="Close" data-icon="close"></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <noscript>This clinic needs JavaScript and WebAssembly.</noscript>
+  </body>
+</html>

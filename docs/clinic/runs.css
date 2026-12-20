@@ -1,0 +1,90 @@
+@media(min-width:901px){.lab{grid-template-rows:auto auto minmax(0,1fr) auto auto}}
+.runbar,.runbar label,#graphs,.flowHeader,.trail{display:flex;align-items:center}
+.runbar{gap:8px;flex-wrap:wrap;background:#eff7f3;padding:6px 1.6%;border-bottom:1px solid #c7ddd7;font-size:13px}
+.runbar :is(button,select),#graphs button,#inpatients{height:30px;padding:0 11px;border-radius:6px;font-size:12px;white-space:nowrap}
+.runbar select{appearance:auto;border:1px solid #bdd6ce;background:white;color:#24463f}
+.runbar label{gap:5px;font-weight:600}
+.push{margin-left:auto}
+#settings,#live{background:#125c4d;color:white;border:0}
+#runDate{font-weight:700}
+#graphs{gap:2px;padding:2px;background:#081421;border-radius:7px}
+#graphs button{border:0;background:transparent;color:#aabdd2;height:26px}
+#graphs button[aria-pressed=true]{background:#254338;color:#83f4c5;box-shadow:inset 0 0 0 1px #427b69}
+.devhead{gap:10px;padding-inline:2.3%}
+.devhead #backend{margin-left:auto}
+#plots[data-mode=simulation]~.note{color:#889eb3}
+#roomsPlot{display:flex;flex-direction:column;gap:5px;padding:10px 12px;overflow:auto;border-bottom:1px solid #2b3c52}
+.flowHeader,.trail{font:11px ui-monospace,monospace;gap:10px;color:#b9cce0}
+.flowHeader strong{color:#70ebc3}
+.flowHeader span:last-child{margin-left:auto}
+.flow{width:100%;min-width:510px;min-height:205px;flex:1;overflow:visible}
+.flow text{text-anchor:middle;font:11px ui-monospace,monospace}
+.flow .flowCol{letter-spacing:1.6px;font-weight:bold}
+.flow g text{fill:#95acc5;font-size:10px}
+.flow g path{stroke:#45627a;fill:none;stroke-width:1.3}
+.flow .hot path{stroke:#67d9bd;stroke-dasharray:4 3;animation:signal 1.3s linear infinite}
+.flow rect{fill:#15273a;stroke:#42596d}
+.flow .node text{fill:#e3edf9;font:12px system-ui}
+.flow .hot rect,.flow [data-row]:is(:hover,:focus) rect{stroke:var(--hue);fill:#203449}
+.flow .hot text{fill:var(--hue,#82e3bf)}
+.flow [data-row]{cursor:pointer}
+.trail{justify-content:center;flex-wrap:wrap}
+.trail button{height:24px;border:1px solid #33445a;background:#162533;color:#bcd4e8;font:11px monospace;padding:3px 7px;border-radius:5px}
+.trail button:last-child{color:#ffca87}
+@keyframes signal{to{stroke-dashoffset:-28}}
+@media(prefers-reduced-motion:reduce){.flow .hot path{animation:none}}
+#setup label,#past label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:15px 0;font-size:14px}
+#setup :is(input,select),#past input[type=number]{height:36px;width:60%;font:inherit;color:#133a31;background:#f6faf8;border:1px solid #c7dbd3;border-radius:7px;padding:4px 10px;appearance:auto}
+#past input[type=range]{flex:1;min-width:55px;accent-color:#11745e}
+#past input[type=number]{width:92px}
+#people{width:min(660px,94vw)}
+#diffText{max-height:34vh;overflow:auto;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;background:#11202b;color:#c8eeeb;padding:14px;border-radius:9px}
+#dashboard section{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;align-items:center;gap:10px;font-size:13px}
+#dashboard :is(small,meter){display:block;color:#638178;width:100%}
+#choices button,#bedList button{display:block;width:100%;text-align:left;height:auto;padding:12px;margin-top:9px;line-height:1.5}
+#choices span{display:block;font-weight:400}
+#wardRoom{width:100%;max-width:330px;display:block;margin:10px auto;image-rendering:pixelated;border-radius:10px}
+#hospital{padding:15px}
+#hospital #bedList button{font-size:13px;padding:7px;margin-top:4px}
+#inpatients{background:#143e39;color:white}
+.playback{flex-wrap:wrap}
+[hidden]{display:none!important}
+@media(max-width:1140px){.runbar{gap:4px}.runbar :is(button,select),#graphs button{padding:0 6px;font-size:11px}.devhead #backend{display:none}.devhead #state{margin-left:auto}}
+@media(max-width:600px){.runbar{justify-content:center}.push{display:none}.devhead{gap:5px}.flowHeader{font-size:10px}.flow{min-width:490px}}
+@media(min-width:1142px){
+ #plots[data-mode=both] .plot{height:clamp(262px,29dvh,414px)}
+ #plots[data-mode=both] #roomsPlot{padding:5px 12px}
+ #plots[data-mode=both] .flow{min-height:0}
+}
+#graphs button:not([aria-pressed=true]){background:transparent;box-shadow:none}
+#graphs button:hover{color:#e3fff6}
+.colorbar{display:flex;gap:15px;align-items:center;min-height:32px;padding:0 3%;font:11px ui-monospace,monospace;color:#a8bed4;background:#0c1520;border-bottom:1px solid #243346}
+#byAge{background:transparent;border:0;padding:0;font:inherit;color:#b6c8dc;height:26px}
+#byAge:before,#unseen:before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:#748399}
+#byAge[aria-pressed=true]:before{background:#ffd46b;box-shadow:0 0 7px #ffc65a9c}
+#byAge:hover{text-decoration:underline}
+#ageKey{position:relative;padding-top:7px;display:flex;justify-content:space-between;width:min(46%,300px);font-size:10px}
+#ageKey:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(to right,var(--scale));border-radius:4px}
+.flow .node rect{stroke:var(--hue);fill:color-mix(in srgb,var(--hue) 13%,#0e1823)}
+.flow .node.hot rect{stroke-width:1.6;fill:color-mix(in srgb,var(--hue) 19%,#0e1823)}
+.flow .node.hot text{fill:#fff}
+.flow .node[data-row]:is(:hover,:focus) rect{stroke:white}
+:is(#tip,#sim-tip){z-index:1}
+@media(max-width:500px){.colorbar{gap:8px;font-size:10px}.colorbar #ageKey{flex:1}}
+#days .closed{background:#ffeedf;--day:#b15825}
+#days .closed small{font-weight:bold}
+#days .closed small:before{content:"☾";margin-right:2px}
+#days .holiday small:before{content:"★"}
+@media(max-width:1230px){.devhead #backend{display:none}}
+@media(max-width:440px){#graphs button{padding:0 4px}.devhead #state{font-size:10px;padding:4px}}
+.limitsGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:1px;border:1px solid #365269;border-radius:8px;overflow:hidden;background:#365269}
+.limitsGrid span{background:#192e40;padding:13px;font-size:13px}
+.limitsGrid b{display:block;color:#7ce9cf;font-size:20px;margin-top:4px}
+#pressure{display:grid;grid-template-columns:repeat(5,1fr);background:#e9f6ef;border-block:1px solid #cfe5d9;font-size:12px;color:#32635b}
+#pressure span{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:7px 10px;border-right:1px solid #cfe5d9}
+#pressure b{font-size:14px;color:#123e34}
+@media(max-width:610px){#pressure span{display:grid;gap:0;padding:4px 6px;font-size:10px}}
+#people{width:min(820px,95vw)}
+.activityTotals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#e4f5ed;color:#285e51;border-radius:10px;gap:12px;padding:16px;font-size:13px}
+.activityTotals strong{display:block;font-size:21px;color:#123d32}
+@media(max-width:560px){.activityTotals{grid-template-columns:repeat(2,1fr)}}
