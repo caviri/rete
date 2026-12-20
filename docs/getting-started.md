@@ -14,7 +14,7 @@ The published CLI container runs the same commands as a local `rete` binary.
 Define a wrapper in your current shell so that files in your working directory
 are available inside the container.
 
-This example pins the published 0.9.0 image, which writes format `0x08`, or
+This example pins the published 0.9.1 image, which writes format `0x08`, or
 `0x09` with `--subject-layout shape`, and reads `0x05` to `0x09`. Readers up
 to 0.6.x cannot open `0x08` files, readers before 0.8.1 refuse a file built
 with `--blobs`, and readers before 0.9.0 refuse `0x09` files and sealed
@@ -24,13 +24,13 @@ files. See
 On a POSIX shell (Linux or macOS):
 
 ```sh
-alias rete='docker run --rm -i -v "$PWD:/data" -w /data ghcr.io/caviri/rete-cli:0.9.0'
+alias rete='docker run --rm -i -v "$PWD:/data" -w /data ghcr.io/caviri/rete-cli:0.9.1'
 ```
 
 On PowerShell:
 
 ```powershell
-function rete { docker run --rm -i -v "${PWD}:/data" -w /data ghcr.io/caviri/rete-cli:0.9.0 @args }
+function rete { docker run --rm -i -v "${PWD}:/data" -w /data ghcr.io/caviri/rete-cli:0.9.1 @args }
 ```
 
 `-v` shares your directory with `/data`, `-w` makes relative filenames work,
@@ -147,7 +147,7 @@ analysis, [Query and analyze](query-and-analyze.md).
 ### Python
 
 ```sh
-pip install rete-graph==0.9.0
+pip install rete-graph==0.9.1
 ```
 
 Save as `query.py`:
@@ -180,7 +180,7 @@ dict per row, with each value a `Term` that has `.value`. See [Python](python.md
 ### JavaScript
 
 ```sh
-npm install rete-graph@0.9.0
+npm install rete-graph@0.9.1
 ```
 
 Save as `query.mjs`:
