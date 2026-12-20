@@ -12,10 +12,23 @@ outer variable returned wrong answers (#551). Two `0x09` conversions sharing a
 folder could write a corrupt file with exit 0: check `0x09` files that 0.9.0
 converted side by side with `rete verify`. Joins over a remote `0x09` file made
 more requests than on the same graph in `0x08`. Files written by 0.9.0 read the
-same, and nothing in the format changes.
+same, and nothing in the format changes. One addition: `openLocal()` in the
+JavaScript client runs SPARQL Update on a graph in the browser.
 
 ### Added
 
+- **JavaScript: `openLocal()` edits a graph in the browser (#654).**
+  `openLocal(bytes)` or `openLocal(url)` runs SPARQL Update on a local or
+  range-read `.rete` file without changing it. The edits stay in the browser,
+  kept by origin and by the base file's content hash: SQLite on OPFS by
+  default, IndexedDB with `{ storage: "indexeddb" }`. Each `update()` is
+  atomic and takes a Web Lock, so tabs do not lose each other's writes.
+  `changes()` lists the edits, `resetChanges()` discards them, and
+  `exportSidecar()` / `importSidecar()` move them to and from the SQLite file
+  `rete local` reads. It needs a secure context and the package's `dist/`
+  files served from the page's origin; `open()` still reads only the base.
+  `LOAD` and `USING` are refused, as in `rete local`. See
+  [JavaScript](docs/javascript.md#persistent-browser-edits).
 - Playground: each dataset in the picker shows its file format (`0x05`–`0x09`)
   as a tag, also in its details. The catalog declares it, and the catalog
   check fails when a published file's header says otherwise.
