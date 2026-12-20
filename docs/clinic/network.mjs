@@ -1,3 +1,4 @@
+import { graphGestures } from "./gestures.mjs";
 import { createStory, storyGroups } from "./story.mjs";
 import { simulation, config, version } from "./data.mjs";
 import { iri, line, ns, seedQuads, events, visits } from "./data.mjs";
@@ -127,7 +128,6 @@ export function createNetwork(inspect, isStory = false) {
     zoom = 1,
     panX = 0,
     panY = 0,
-    drag,
     active;
   let width, height;
   function update(changes, event, activity, byAge, cursor) {
@@ -184,7 +184,7 @@ export function createNetwork(inspect, isStory = false) {
         sections
           .map((g) => g.title + " by group, " + g.parts.map((p) => p.title + " " + p.count).join(", "))
           .join(". ") +
-        ". Scroll to zoom. Use arrow keys to select a node and Enter to inspect it.",
+        ". Pinch or scroll to zoom. Drag to pan. Tap a node to inspect it. Use arrow keys to select a node and Enter to inspect it.",
     );
     active = terms.get(active?.token);
     tip.hidden = true;
@@ -392,13 +392,13 @@ export function createNetwork(inspect, isStory = false) {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     draw();
   }).observe(canvas);
-  function scale(factor, x = width / 2, y = height / 2) {
+  function scale(factor, x = width / 2, y = height / 2, moveX = 0, moveY = 0) {
     const next = clamp(zoom * factor, 1, 14);
     const ratio = next / zoom;
-    panX = panX * ratio + (x - width / 2) * (1 - ratio);
-    panY = panY * ratio + (y - height / 2) * (1 - ratio);
+    panX = moveX + panX * ratio + (x - width / 2) * (1 - ratio);
+    panY = moveY + panY * ratio + (y - height / 2) * (1 - ratio);
     zoom = next;
-    if (zoom === 1) panX = panY = 0;
+    if (zoom === 1 && factor < 1) panX = panY = 0;
     canvas.dataset.zoom = zoom.toFixed(3);
     draw();
   }
@@ -417,7 +417,7 @@ export function createNetwork(inspect, isStory = false) {
   el("fit").onclick = () => scale(0);
   function nearest(e) {
     let found,
-      distance = 13;
+      distance = e.pointerType === "touch" ? 21 : 13;
     for (const n of nodes) {
       const d = Math.hypot(e.offsetX - n.px, e.offsetY - n.py);
       if (d < distance) {
@@ -442,34 +442,25 @@ export function createNetwork(inspect, isStory = false) {
       open: (token) => openNode(terms.get(token)),
     });
   }
-  canvas.onpointerdown = (e) => {
-    drag = { x: e.offsetX, y: e.offsetY, panX, panY };
-    canvas.setPointerCapture(e.pointerId);
-  };
-  canvas.onpointermove = (e) => {
-    if (drag) {
-      panX = drag.panX + e.offsetX - drag.x;
-      panY = drag.panY + e.offsetY - drag.y;
+  graphGestures(canvas, {
+    transform(...args) {
       active = null;
-    } else {
+      scale(...args);
+    },
+    tap: (e) => openNode(nearest(e)),
+    hover(e) {
       const next = nearest(e);
       if (next === active) return;
       active = next;
       canvas.style.cursor = active ? "pointer" : "grab";
-    }
-    draw();
-  };
-  canvas.onpointerup = (e) => {
-    if (drag && Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) < 5) openNode(nearest(e));
-    drag = null;
-  };
-  canvas.onpointercancel = () => {
-    drag = null;
-  };
-  canvas.onpointerleave = canvas.onblur = () => {
-    active = null;
-    draw();
-  };
+      draw();
+    },
+    leave() {
+      if (!active) return;
+      active = null;
+      draw();
+    },
+  });
   canvas.onkeydown = (e) => {
     if (e.key === "Enter") {
       e.preventDefault();

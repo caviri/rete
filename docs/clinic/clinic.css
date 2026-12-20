@@ -144,7 +144,6 @@ h3{font-size:16px;margin:24px 0 8px}
 #action{font-size:clamp(18px,3.4vw,26px);letter-spacing:-.035em;line-height:1.16;margin:7px 0 4px}
 .playback{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .playback #building[aria-pressed=true]{color:white;background:var(--green)}
-@media(max-width:570px){#building span{display:none}}
 .playback button{height:30px;min-width:30px;gap:5px;border-color:#beddd0;border-radius:7px;font-size:13px;background:#ffffffc9;padding:0 7px;color:#155848}
 .playback button:hover{background:white}
 .playback button svg{width:14px;height:14px}

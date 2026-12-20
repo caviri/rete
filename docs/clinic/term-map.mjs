@@ -1,3 +1,4 @@
+import { graphGestures } from "./gestures.mjs";
 import { catalog, links, datatype, descriptions } from "./vocabulary.mjs";
 import { icon } from "./icons.mjs";
 
@@ -15,7 +16,7 @@ export function createTermMap(root, select, inspect) {
  <div><button aria-label="Zoom out" data-zoom="0.8">−</button><button aria-label="Zoom in" data-zoom="1.25">+</button><button aria-label="Fit network" title="Fit network" data-zoom="1">${icon("expand")}</button></div></div>
  <canvas id="termMap" tabindex="0" aria-describedby="mapHint"></canvas>
  <div id="mapReadout" aria-live="polite"></div>
- <div id="mapHint">Select a type or a predicate. Drag to pan, scroll to zoom, or use arrow keys and Enter.</div>`;
+ <div id="mapHint">Select a type or a predicate. Drag to pan, pinch or scroll to zoom, or use arrow keys and Enter.</div>`;
   const canvas = root.querySelector("canvas"),
     ctx = canvas.getContext("2d"),
     readout = root.querySelector("#mapReadout");
@@ -26,8 +27,7 @@ export function createTermMap(root, select, inspect) {
     dy = 0,
     width,
     height,
-    hot = -1,
-    drag;
+    hot = -1;
   let boxes = [];
   const count = (edge) => model.matches(edge).length;
   function caption() {
@@ -300,10 +300,10 @@ export function createTermMap(root, select, inspect) {
       b.setAttribute("aria-pressed", (b.dataset.mode === "all") === overview);
     paint();
   }
-  function scale(factor, x = width / 2, y = height / 2) {
+  function scale(factor, x = width / 2, y = height / 2, moveX = 0, moveY = 0) {
     const next = clamp(zoom * factor, 0.6, 4);
-    dx = x - ((x - dx) * next) / zoom;
-    dy = y - ((y - dy) * next) / zoom;
+    dx = moveX + x - ((x - dx) * next) / zoom;
+    dy = moveY + y - ((y - dy) * next) / zoom;
     zoom = next;
     paint();
   }
@@ -321,35 +321,26 @@ export function createTermMap(root, select, inspect) {
     e.preventDefault();
     scale(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY);
   };
-  canvas.onpointerdown = (e) => {
-    drag = { x: e.offsetX, y: e.offsetY, dx, dy };
-    canvas.setPointerCapture(e.pointerId);
-  };
-  canvas.onpointermove = (e) => {
-    if (drag) {
-      dx = drag.dx + e.offsetX - drag.x;
-      dy = drag.dy + e.offsetY - drag.y;
-      canvas.style.cursor = "grabbing";
+  graphGestures(canvas, {
+    transform(...args) {
+      hot = -1;
+      scale(...args);
+    },
+    tap: (e) => activate(hit(e)),
+    hover(e) {
+      const i = hit(e);
+      if (i !== hot) {
+        hot = i;
+        paint();
+      }
+      canvas.style.cursor = hot < 0 ? "grab" : "pointer";
+    },
+    leave() {
+      if (hot < 0) return;
+      hot = -1;
       paint();
-      return;
-    }
-    const i = hit(e);
-    if (i !== hot) {
-      hot = i;
-      paint();
-    }
-    canvas.style.cursor = hot < 0 ? "grab" : "pointer";
-  };
-  canvas.onpointerup = (e) => {
-    const click = drag && Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) < 5;
-    drag = null;
-    if (click) activate(hit(e));
-  };
-  canvas.onpointercancel = () => (drag = null);
-  canvas.onpointerleave = canvas.onblur = () => {
-    hot = -1;
-    paint();
-  };
+    },
+  });
   canvas.onkeydown = (e) => {
     if (e.key === "Enter") {
       e.preventDefault();

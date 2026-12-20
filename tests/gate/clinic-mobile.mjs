@@ -75,12 +75,72 @@ try {
   assert.equal(await pane(), "dev");
   await swipe(page.locator("#network"), 200);
   assert.equal(await pane(), "dev", "panning the graph must keep the inspector open");
+  // Send real paired touches, then keep dragging with the remaining finger.
+  async function pinch(selector, from, to) {
+    const canvas = page.locator(selector);
+    await canvas.scrollIntoViewIfNeeded();
+    await canvas.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
+    const rect = await canvas.boundingBox();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    const pair = (r) => [
+      { id: 1, x: x - r, y },
+      { id: 2, x: x + r, y },
+    ];
+    await send("touchStart", pair(from));
+    for (let i = 1; i <= 6; i++) await send("touchMove", pair(from + ((to - from) * i) / 6));
+    await send("touchEnd", [pair(to)[0]]);
+    await send("touchMove", [{ id: 1, x: x - to + 22, y: y + 12 }]);
+    await send("touchEnd", []);
+    assert.equal(await pane(), "dev");
+    assert.equal(await page.locator("dialog[open]").count(), 0);
+    assert.equal(await page.evaluate(() => visualViewport.scale), 1);
+    return Number(await canvas.getAttribute("data-zoom"));
+  }
+  await tap("fit");
+  assert.ok((await pinch("#network", 38, 95)) > 2);
+  const zoom = await pinch("#network", 95, 38);
+  assert.ok(zoom < 1.1);
+  await tap("fit");
+  // A cancelled gesture must not leave a captured pointer or block the next tap.
+  const graph = page.locator("#network");
+  const bounds = await graph.boundingBox();
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: bounds.x + 55, y: bounds.y + 90 }],
+  });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  assert.equal(await page.locator("dialog[open]").count(), 0);
+  await graph.tap({ position: { x: 55, y: 90 } });
+  await page.waitForSelector("#detail[open]", { timeout: 3000 });
+  await page.keyboard.press("Escape");
+  await page.tap('[data-graph="simulation"]');
+  assert.ok((await pinch("#sim-network", 36, 90)) > 2);
+  assert.equal(await page.getAttribute("#network", "data-zoom"), "1.000");
+  await tap("sim-fit");
+  assert.equal(await page.getAttribute("#sim-network", "data-zoom"), "1.000");
+  await tap("showBuilding");
+  assert.equal(await pane(), "clinic");
+  await frame.locator('[data-view="building"]').waitFor({ timeout: 3000 });
+  assert.ok(await frame.locator("#building span").isVisible());
+  await frame.locator("#building").tap();
+  assert.equal(await page.getAttribute("#showBuilding", "aria-pressed"), "false");
+  await page.tap('#panes [aria-controls="dev"]');
+  await page.tap('.devnav a[href="#ontology"]');
+  assert.ok((await pinch("#termMap", 40, 96)) > 2);
+  await page.tap('.devnav a[href="#week"]');
   await swipe(page.locator(".devnav"), 200);
   assert.equal(await pane(), "clinic");
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.waitForSelector("#clinic:visible");
   assert.ok(await page.isVisible("#dev"));
   assert.ok(await page.isHidden("#panes"));
+  await page.click("#showBuilding");
+  await frame.locator('[data-view="building"]').waitFor({ timeout: 3000 });
+  await page.click("#showBuilding");
+  await frame.locator('[data-view="room"]').waitFor({ timeout: 3000 });
+  assert.equal(await page.getAttribute('[data-graph="simulation"]', "aria-pressed"), "true");
   // A fresh profile must run unattended even before anyone has seen the tour.
   const auto = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
   auto.on("pageerror", (error) => errors.push(error));
@@ -89,7 +149,9 @@ try {
   assert.ok(await auto.isHidden("#tour"));
   await auto.close();
   assert.deepEqual(errors, []);
-  console.log("Tour layout, restore, replay, swipe, nested scrolling and desktop resize passed.");
+  console.log(
+    "Tour layout, restore, replay, swipe, pinch, building view, nested scrolling and desktop resize passed.",
+  );
 } finally {
   await browser.close();
   server.kill();

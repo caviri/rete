@@ -127,6 +127,9 @@ export function setupTour({ panes, pause, expand, activePage, showSection, first
     if (mobile && index === 0)
       $("tourCopy").textContent =
         "After the tour, swipe left on the scene to open Rete Dev and right to return. You can also tap the tabs. Choose Building to see every room.";
+    else if (mobile && selector === ".devhead")
+      $("tourCopy").textContent =
+        "Switch between IT database and Simulation. Pinch to zoom, drag to move and tap a node to inspect its links. Building takes you back to the clinic.";
     else $("tourCopy").textContent = steps[index][3];
     // Scroll the inner viewport first. The developer navigation stays pinned.
     if (inFrame) frame.contentWindow.scrollTo(0, target.offsetTop);

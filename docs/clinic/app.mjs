@@ -747,7 +747,15 @@ if (!inside("streams"))
 const panes = createPanes($("clinic"));
 const renderStreams = createStreams(inside);
 const ward = createWard(inside, pause, showDetail);
-const scenes = createScenes(inside, pause, inspect);
+const scenes = createScenes(inside, pause, inspect, $("showBuilding"));
+$("showBuilding").onclick = () => {
+  if (panes.compact) {
+    panes.show("clinic");
+    scenes.setBuilding(true);
+    inside("building").focus({ preventScroll: true });
+  } else scenes.setBuilding();
+  $("clinic").contentWindow.scrollTo(0, 0);
+};
 
 inside("streams").onclick = (e) => {
   const row = e.target.closest("button");

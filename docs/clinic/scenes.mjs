@@ -6,7 +6,7 @@ import { icon } from "./icons.mjs";
 // Replaying a scene only reads the committed portion of the selected day.
 // No update or timer for the graph is started from this module.
 const ease = (t) => t * t * (3 - 2 * t);
-export function createScenes(get, pause, inspect) {
+export function createScenes(get, pause, inspect, shortcut) {
   const canvas = get("pixelRoom"),
     { paint, view } = camera(canvas);
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -97,14 +97,16 @@ export function createScenes(get, pause, inspect) {
     pause();
     show(i);
   }
-  get("building").insertAdjacentHTML("afterbegin", icon("layers"));
-  get("building").onclick = () => {
-    if (!current) return;
-    overview = !overview;
+  function setBuilding(enabled = !overview) {
+    if (!current || overview === enabled) return;
+    overview = enabled;
     get("building").setAttribute("aria-pressed", overview);
-    get("building").title = overview ? "Follow the active room" : "Keep the whole clinic in view";
+    get("building").title = overview ? "Follow the active room" : "Show the whole clinic building";
+    shortcut.setAttribute("aria-pressed", overview);
     animate(current, 1, true);
-  };
+  }
+  get("building").insertAdjacentHTML("afterbegin", icon("building"));
+  get("building").onclick = () => setBuilding();
   get("screen").onclick = () => {
     if (!current) return;
     const large = get("stage").classList.toggle("large");
@@ -129,6 +131,7 @@ export function createScenes(get, pause, inspect) {
     if (current) animate(current, 1);
   });
   return {
+    setBuilding,
     update(day, cursor, rate, reviewIndex) {
       selected = day;
       start = dayStarts[day];
