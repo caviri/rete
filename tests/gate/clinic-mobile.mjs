@@ -19,8 +19,40 @@ try {
   page.on("pageerror", (error) => errors.push(error));
   const tap = (id) => page.tap("#" + id);
   const pane = () => page.getAttribute("#panes [aria-pressed=true]", "aria-controls");
+  // Hold back the module tree. The screen and its recovery controls must work without it.
+  const slow = await browser.newPage({ viewport: { width: 320, height: 568 }, isMobile: true });
+  slow.on("pageerror", (error) => errors.push(error));
+  await slow.clock.install();
+  let fail;
+  const stalled = new Promise((resolve) => (fail = resolve));
+  await slow.route("**/app.mjs", async (route) => {
+    await stalled;
+    await route.abort();
+  });
+  await slow.goto(url, { waitUntil: "commit" });
+  await slow.waitForSelector("#startup[open]");
+  await slow.keyboard.press("Escape");
+  assert.ok(await slow.isVisible("#startup"));
+  assert.ok(await slow.isHidden("#reloadClinic"));
+  await slow.clock.fastForward(12500);
+  assert.ok(await slow.isVisible("#reloadClinic"));
+  fail();
+  await slow.waitForSelector("#startup.failed");
+  assert.ok(await slow.isHidden("#startupDev"));
+  await slow.unroute("**/app.mjs");
+  await slow.route("**/clover.rete", (route) => route.fulfill({ status: 503 }));
+  await slow.click("#reloadClinic");
+  await slow.waitForSelector("#startupDev:visible");
+  await slow.click("#startupDev");
+  assert.ok(await slow.isVisible("#error"));
+  await slow.unroute("**/clover.rete");
+  await slow.click("[data-store=indexeddb]");
+  await slow.waitForSelector("#step:enabled");
+  await slow.close();
+
   await page.goto(url + "?months=2#home");
   await page.waitForSelector("#tour[open]");
+  assert.ok(await page.isHidden("#startup"));
   const metrics = await page.textContent("#metrics");
   for (const [i, side] of ["clinic", "clinic", "dev", "dev", "dev", "dev", "clinic"].entries()) {
     await tap("tourNext");
@@ -147,10 +179,11 @@ try {
   await auto.goto(url + "?months=2&play=day#week");
   await auto.waitForFunction(() => parseInt(document.querySelector("#logCount").textContent) > 0);
   assert.ok(await auto.isHidden("#tour"));
+  assert.ok(await auto.isHidden("#startup"));
   await auto.close();
   assert.deepEqual(errors, []);
   console.log(
-    "Tour layout, restore, replay, swipe, pinch, building view, nested scrolling and desktop resize passed.",
+    "Startup recovery, tour, restore, replay, swipe, pinch, building view, scrolling and resize passed.",
   );
 } finally {
   await browser.close();
