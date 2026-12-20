@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="runs.css" />
     <link rel="stylesheet" href="inspect.css" />
     <link rel="stylesheet" href="developer.css" />
+    <link rel="stylesheet" href="tour.css" />
     <script type="module" src="app.mjs"></script>
   </head>
   <body class="lab">
@@ -57,14 +58,21 @@
       <button id="finish" hidden>Run to end</button><button id="stopJump" hidden>Stop after commit</button>
       <label id="automatic" hidden><input type="checkbox" id="autopilot" checked />Auto decisions</label>
       <span class="push"></span>
+      <button id="tourStart" aria-haspopup="dialog" disabled>Guided tour</button>
       <button id="about" aria-haspopup="dialog">About this demo</button>
       <button id="team" hidden>Team &amp; cash</button>
     </section>
+    <div id="panes" role="group" aria-label="Workspace">
+      <button aria-controls="clinic" aria-pressed="true">
+        <img src="blondie-logo.png" alt="" width="27" height="27" /> Clover Vet
+      </button>
+      <button aria-controls="dev" aria-pressed="false" data-icon="layers">Rete Dev</button>
+    </div>
     <main class="columns" id="workspace">
       <section class="preview" aria-label="Clover Vet">
         <iframe src="appointments.html" id="clinic" title="Clover Vet appointment book"></iframe>
       </section>
-      <aside class="rail" aria-label="Developer tools">
+      <aside id="dev" class="rail" aria-label="Developer tools">
         <div class="devnav">
           <span class="brand" data-icon="layers">Rete Dev</span>
           <nav aria-label="Demo">
@@ -535,6 +543,28 @@ const { result } = await federate(
       <div id="durations"></div>
     </footer>
 
+    <dialog id="tour" aria-labelledby="tourTitle" aria-describedby="tourCopy">
+      <div id="spotlight"></div>
+      <div id="tourCard">
+        <canvas id="tourBuilding" width="480" height="480" aria-hidden="true"></canvas>
+        <div class="tourBody">
+          <button id="tourClose" aria-label="Close tour" data-icon="close"></button>
+          <div aria-live="polite" aria-atomic="true">
+            <div class="tourByline">
+              <img src="blondie-logo.png" alt="" width="42" height="42" />
+              <span id="tourProgress"></span>
+            </div>
+            <h2 id="tourTitle"></h2>
+            <p id="tourCopy"></p>
+          </div>
+          <div class="tourActions">
+            <button id="tourSkip">Skip tour</button>
+            <button id="tourBack">Back</button>
+            <button id="tourNext" class="primary" autofocus></button>
+          </div>
+        </div>
+      </div>
+    </dialog>
     <dialog id="setup">
       <form id="parameters">
         <div class="heading">

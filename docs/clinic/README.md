@@ -16,6 +16,17 @@ Open [Clover Vet](http://127.0.0.1:8000/clinic/index.html). Opening HTML directl
 will not work. The host needs to serve JavaScript modules, WebAssembly, the base graph,
 the clinic logo and font. All assets are local. No backend or cross-origin isolation is needed.
 
+## First visit and mobile controls
+
+Choose **Start tour** to follow Blondie through the clinic and the graph inspector.
+Use **Back** and **Next** or the arrow keys. **Escape** and **Skip tour** close the
+guide. **Guided tour** reopens it without resetting the run. Automatic playback
+links skip the welcome screen.
+
+On narrow screens, swipe left on the clinic scene to see **Rete Dev**, then
+swipe right on the developer toolbar to return. The two tabs also switch views.
+You can still drag the graph or scroll the activity columns within a view.
+
 ## Rete Dev
 
 [Home](http://127.0.0.1:8000/clinic/?months=2#home) explains the project and shows the opening graph, net edits and current triple count. Use **Step** to compare one event’s additions and removals. **Inspector** remains the default when opening an existing link without a tab.
@@ -163,6 +174,7 @@ run `node clients/js/build-clinic.mjs` from the repository root to regenerate th
 JS client and SQLite runtime. The app references the shared Pages engine in `../engine/`.
 To test, install the Playwright dependencies in `tests/gate` and run `node clinic.mjs`
 from that directory. Set `FULL_WEEK=1` to play all 317 events individually.
+Run `node clinic-mobile.mjs` in the same directory for the guided tour and Chromium touch tests.
 
 DM Sans is distributed under the [SIL Open Font License](font-LICENSE.txt).
 The SQLite runtime carries its [own notices](sqlite-LICENSE.md).
