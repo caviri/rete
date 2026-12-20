@@ -1,9 +1,9 @@
 //! Published installation recipes, deliberately independent of the workspace version.
 //!
-//! Verified 2026-12-18 against GitHub v0.9.0, PyPI, npm and crates.io. Update the
+//! Verified 2026-12-20 against GitHub v0.9.1, PyPI, npm and crates.io. Update the
 //! pins together only after those distributions exist; source main can be newer.
 
-const RELEASE: &str = "0.9.0";
+const RELEASE: &str = "0.9.1";
 const SYSTEMS: &[(&str, &str)] = &[
     ("linux", "Linux"),
     ("macos", "macOS"),
