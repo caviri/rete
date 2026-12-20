@@ -83,6 +83,9 @@ strictly sequential, set `globalThis.reteReadMany = null` before the first
 
 ## Persistent browser edits
 
+[Try persistent edits in Clover Vet](clinic-guide.md). Step through an update,
+inspect the deleted and inserted triples, then download a rebuilt graph.
+
 Use `openLocal` in a secure browser context (HTTPS or localhost) with Web
 Locks. It accepts bytes or an HTTP(S) URL. The base file stays immutable.
 A page starts a dedicated module worker. Calling from a dedicated worker

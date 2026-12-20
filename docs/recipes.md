@@ -18,6 +18,10 @@ add metadata, build a file and inspect it. The
 [browser notebooks](jupyterlite-guide.md) let you try the workflow without
 setting up Python locally.
 
+**[Update a graph in the browser](clinic-guide.md).** Follow a clinic visit
+from check-in to payment, validate a snapshot with SHACL and run a SPARQL
+query across weekly files.
+
 ## Explore relationships
 
 **[Historical atlas](atlas.md).** Ask a spatial question, inspect it on a map

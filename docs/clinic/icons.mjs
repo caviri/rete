@@ -1,0 +1,31 @@
+const paths = {
+  mail:'<rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/>',
+  wallet:'<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20M6 15h4"/>',
+  terminal: '<path d="m4 6 6 6-6 6m9-1h7"/>',
+  network: '<circle cx="12" cy="5" r="3"/><circle cx="5" cy="18" r="3"/><circle cx="19" cy="18" r="3"/><path d="m10 8-4 7m8-7 4 7M8 18h8"/>',
+  globe: '<circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/>',
+  layers: '<path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/>',
+  expand: '<path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/>',
+  collapse: '<path d="M10 4v6H4m16 0h-6V4m0 16v-6h6M4 14h6v6"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h1m3 0h1m3 0h1m-9 3h1m3 0h1"/>',
+  chart: '<path d="M4 3v17h17M9 15v-4m5 4V5m5 10V8"/>',
+  files: '<path d="M9 18H5q-2 0-2-2V5q0-2 2-2h5l3 3h5q2 0 2 2v2"/><rect x="9" y="10" width="12" height="11" rx="2"/><path d="M13 14h4m-4 3h3"/>',
+  database: '<ellipse cx="12" cy="5" rx="8.5" ry="3"/><path d="M3.5 5v14a8.5 3 0 0 0 17 0V5m0 7a8.5 3 0 0 1-17 0"/>',
+  play: '<path fill="currentColor" d="M6 4q0-1 1-.5l13 8q1 .5 0 1l-13 8q-1 .5-1-.5Z"/>',
+  pause: '<path stroke-width="4" d="M8 5v14M16 5v14"/>',
+  step: '<path d="M5 5v14l10-7ZM19 5v14"/>',
+  reset: '<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  right: '<path d="m9 6 6 6-6 6"/>',
+  clock: '<circle cx="12" cy="12" r="9.5"/><path d="M12 6v6l4 2"/>',
+  pulse: '<path d="M1 12h5l4-9 4 18 4-9h5"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4"/>',
+  refresh: '<path d="M3 10a9 9 0 0 1 16-4l2 3m0-6v6h-6m6 5a9 9 0 0 1-16 4l-2-3m0 6v-6h6"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  code: '<path d="m7 6-6 6 6 6M17 6l6 6-6 6M14 4l-4 16"/>',
+  check: '<circle cx="12" cy="12" r="9.5"/><path d="m8 12 3 3 5-6"/>',
+  patient: '<circle cx="10" cy="7" r="4"/><path d="M2 21a8 8 0 0 1 15-4m2-5v6m-3-3h6"/>',
+};
+export function icon(name) {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+}
