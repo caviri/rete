@@ -30,7 +30,24 @@ const banner = `/*! rete-graph v${version} | Apache-2.0 | https://github.com/cav
 
 // The node: builtins live behind dynamic imports that only execute on Node —
 // keep them external so browser bundles never try to resolve them.
-const external = ["node:*"];
+// Keep the Node bridge lazy too. Inlining it hoists node:worker_threads
+// into the browser entry point even when open() never requests the bridge.
+const external = ["node:*", "./sqlite.mjs", "./node-sync-xhr.js"];
+cpSync(join(here, "src/node-sync-xhr.js"), join(dist, "node-sync-xhr.js"));
+
+// SQLite is lazy, including for script-tag users. Ship its runtime and license
+// alongside the module so no network dependency or COOP/COEP headers are needed.
+const sqlite = join(here, "node_modules/@sqlite.org/sqlite-wasm/dist");
+await build({
+  entryPoints: [join(here, "src/sqlite.js")],
+  bundle: true,
+  format: "esm",
+  outfile: join(dist, "sqlite.mjs"),
+});
+for (const file of ["sqlite3.wasm", "sqlite3-opfs-async-proxy.js", "LICENSE.md"]) {
+  cpSync(join(sqlite, file), join(dist, file === "LICENSE.md" ? "sqlite-LICENSE.md" : file));
+}
+cpSync(join(here, "src/local-worker.js"), join(dist, "local-worker.js"));
 
 // ESM: glue + wrapper bundled, wasm stays a sibling file loaded on init().
 await build({

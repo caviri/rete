@@ -32,13 +32,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::io::Write as _;
 
 use rete_core::ingest::{assemble_dataset_with_opts, parse_quads, RawQuad};
+use rete_core::update::{graph_token, instantiate, instantiate_ground, scope_subject, scope_term};
 use rete_core::{
     eval_query_with_warnings, sparql_json_ask, sparql_json_results, QueryOpts, QueryOutput,
     QueryWarning, Rete,
-};
-use spargebra::term::{
-    BlankNode, GraphName, GraphNamePattern, GroundQuadPattern, GroundTermPattern, NamedNodePattern,
-    QuadPattern, Subject, Term, TermPattern, Triple,
 };
 use spargebra::{GraphUpdateOperation, Query};
 
@@ -429,129 +426,6 @@ impl Store {
                 anyhow::bail!("LOAD is not supported (ingest with `rete build`)")
             }
         }
-    }
-}
-
-/// Instantiate an INSERT template: like the ground case, plus blank nodes
-/// mint one fresh node per (solution, label).
-fn instantiate(
-    tpl: &QuadPattern,
-    sol: &rete_core::Binding,
-    minted: &mut std::collections::HashMap<String, String>,
-) -> Option<RawQuad> {
-    let mut term = |t: &TermPattern| -> Option<String> {
-        match t {
-            TermPattern::NamedNode(n) => Some(n.to_string()),
-            TermPattern::Literal(l) => Some(rete_core::dir_token(&l.to_string()).into_owned()),
-            TermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
-            TermPattern::BlankNode(b) => Some(
-                minted
-                    .entry(b.to_string())
-                    .or_insert_with(|| spargebra::term::BlankNode::default().to_string())
-                    .clone(),
-            ),
-            // RDF-star quoted triple in a template: resolve recursively to the
-            // canonical `<< s p o >>` token (blank nodes inside a quoted triple
-            // are not minted — skip if present).
-            TermPattern::Triple(_) => quoted_term_token(t, sol),
-        }
-    };
-    Some((
-        term(&tpl.subject)?,
-        named_term(&tpl.predicate, sol)?,
-        term(&tpl.object)?,
-        graph_pattern_token(&tpl.graph_name, sol)?,
-    ))
-}
-
-// INSERT DATA blank-node labels identify nodes only within this operation,
-// including when a label is used inside a quoted triple.
-fn scope_subject(subject: &mut Subject, blanks: &mut HashMap<BlankNode, BlankNode>) {
-    match subject {
-        Subject::BlankNode(b) => *b = blanks.entry(b.clone()).or_default().clone(),
-        Subject::Triple(t) => scope_triple(t, blanks),
-        Subject::NamedNode(_) => {}
-    }
-}
-
-fn scope_term(term: &mut Term, blanks: &mut HashMap<BlankNode, BlankNode>) {
-    match term {
-        Term::BlankNode(b) => *b = blanks.entry(b.clone()).or_default().clone(),
-        Term::Triple(t) => scope_triple(t, blanks),
-        Term::NamedNode(_) | Term::Literal(_) => {}
-    }
-}
-
-fn scope_triple(triple: &mut Triple, blanks: &mut HashMap<BlankNode, BlankNode>) {
-    scope_subject(&mut triple.subject, blanks);
-    scope_term(&mut triple.object, blanks);
-}
-
-fn graph_token(g: &GraphName) -> Option<String> {
-    match g {
-        GraphName::DefaultGraph => None,
-        GraphName::NamedNode(n) => Some(n.to_string()),
-    }
-}
-
-/// Instantiate a ground (DELETE) template against one solution; `None` (skip
-/// the quad) when a template variable is unbound in this solution.
-fn instantiate_ground(tpl: &GroundQuadPattern, sol: &rete_core::Binding) -> Option<RawQuad> {
-    Some((
-        ground_term(&tpl.subject, sol)?,
-        named_term(&tpl.predicate, sol)?,
-        ground_term(&tpl.object, sol)?,
-        graph_pattern_token(&tpl.graph_name, sol)?,
-    ))
-}
-
-/// Resolve a template graph name; `Some(None)` = the default graph, outer
-/// `None` = an unbound variable (skip the quad).
-fn graph_pattern_token(g: &GraphNamePattern, sol: &rete_core::Binding) -> Option<Option<String>> {
-    match g {
-        GraphNamePattern::DefaultGraph => Some(None),
-        GraphNamePattern::NamedNode(n) => Some(Some(n.to_string())),
-        GraphNamePattern::Variable(v) => sol.get(v.as_str()).cloned().map(Some),
-    }
-}
-
-fn ground_term(t: &GroundTermPattern, sol: &rete_core::Binding) -> Option<String> {
-    match t {
-        GroundTermPattern::NamedNode(n) => Some(n.to_string()),
-        GroundTermPattern::Literal(l) => Some(rete_core::dir_token(&l.to_string()).into_owned()),
-        GroundTermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
-        // RDF-star quoted triple in a ground (DELETE) template.
-        GroundTermPattern::Triple(tp) => {
-            let s = ground_term(&tp.subject, sol)?;
-            let p = named_term(&tp.predicate, sol)?;
-            let o = ground_term(&tp.object, sol)?;
-            Some(format!("<<{s} {p} {o}>>"))
-        }
-    }
-}
-
-/// Resolve an RDF-star quoted triple in a CONSTRUCT/INSERT template against a
-/// solution → the canonical `<< s p o >>` token. Recurses for nesting; a blank
-/// node inside a quoted triple yields `None` (not minted).
-fn quoted_term_token(t: &TermPattern, sol: &rete_core::Binding) -> Option<String> {
-    match t {
-        TermPattern::NamedNode(n) => Some(n.to_string()),
-        TermPattern::Literal(l) => Some(rete_core::dir_token(&l.to_string()).into_owned()),
-        TermPattern::Variable(v) => sol.get(v.as_str()).cloned(),
-        TermPattern::BlankNode(_) => None,
-        TermPattern::Triple(tp) => {
-            let s = quoted_term_token(&tp.subject, sol)?;
-            let p = named_term(&tp.predicate, sol)?;
-            let o = quoted_term_token(&tp.object, sol)?;
-            Some(format!("<<{s} {p} {o}>>"))
-        }
-    }
-}
-
-fn named_term(t: &NamedNodePattern, sol: &rete_core::Binding) -> Option<String> {
-    match t {
-        NamedNodePattern::NamedNode(n) => Some(n.to_string()),
-        NamedNodePattern::Variable(v) => sol.get(v.as_str()).cloned(),
     }
 }
 

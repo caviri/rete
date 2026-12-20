@@ -687,6 +687,56 @@ venue and year for 100 of them 19–25 s instead of 46–65 s (two runs, cold
 cache). Results are identical. To keep reads
 strictly sequential, set <code>globalThis.reteReadMany = null</code> before the first
 <code>open()</code>.</p>
+<h2 id="persistent-browser-edits">Persistent browser edits</h2>
+<p>Use <code>openLocal</code> in a secure browser context (HTTPS or localhost) with Web
+Locks. It accepts bytes or an HTTP(S) URL. The base file stays immutable.
+A page starts a dedicated module worker. Calling from a dedicated worker
+uses that worker directly. Remote files still need CORS and range support.</p>
+<pre><code class="language-js">import { build, openLocal } from "rete-graph";
+
+const bytes = await build("&lt;urn:alice&gt; &lt;urn:city&gt; &lt;urn:Basel&gt; .");
+const g = await openLocal(bytes); // default storage is "sqlite-opfs"
+try {
+  await g.update(`
+    DELETE { &lt;urn:alice&gt; &lt;urn:city&gt; ?old }
+    INSERT { &lt;urn:alice&gt; &lt;urn:city&gt; &lt;urn:Zurich&gt; }
+    WHERE  { &lt;urn:alice&gt; &lt;urn:city&gt; ?old }
+  `);
+  const [row] = await g.query("SELECT ?city WHERE { &lt;urn:alice&gt; &lt;urn:city&gt; ?city }");
+  console.log(row.city.value); // urn:Zurich
+  console.log(await g.changes()); // added and deleted RDF quads
+} finally {
+  await g.close(); // keeps the edits
+}
+</code></pre>
+<p>Choose <code>await openLocal(bytes, { storage: "indexeddb" })</code> for IndexedDB,
+including on browsers without OPFS synchronous access. SQLite uses the OPFS
+sync access handle pool with a rollback journal and needs no cross-origin
+isolation headers. IndexedDB only loads SQLite for sidecar import or export.
+Each backend keeps its own edits, keyed by base content hash within the
+origin and browser profile. A different file at the same URL gets a separate
+view. A failed open reports the error and never silently switches stores.</p>
+<p>Each <code>update()</code> is atomic. A Web Lock covers reading committed edits,
+evaluating WHERE and committing the patch across tabs. The result counts
+<code>inserted</code> and <code>deleted</code> quads. INSERT DATA, DELETE DATA, DELETE/INSERT WHERE,
+CLEAR and DROP use the native editor's semantics. LOAD and USING are unsupported.
+Each <code>query()</code> or <code>queryRaw()</code> sees a fresh snapshot. Ordinary <code>open()</code> sees
+only the base. Each operation reads the edits into memory, so keep edits
+small enough for the browser even below the 2,000,000-quad limit.</p>
+<p><strong>Back up edits.</strong> Clearing site data deletes local edits. Remote bases still
+require connectivity for uncached ranges. <code>await g.exportSidecar()</code> returns a
+standalone SQLite database as a Uint8Array for either backend. Save it beside
+the matching fresh base as <code>graph.rete.sqlite</code> to use <code>rete local</code>. Avoid
+overwriting a live sidecar. <code>await g.importSidecar(bytes)</code> replaces all edits
+with a trusted layout-2 sidecar for the same base. Close native writers and
+checkpoint their WAL before copying the database. <code>await g.resetChanges()</code>
+discards edits for this base in the selected store.</p>
+<p><strong>Deployment.</strong> Serve the package's <code>dist/</code> assets together on the same
+origin, including the worker, JS modules and both WASM files. With a bundler
+or CDN script, copy <code>dist/</code> to a static directory and pass
+<code>{ workerUrl: "/rete/local-worker.js" }</code> on the page. The single-file bundle
+alone still supports read-only use. Node users can use the native CLI or an
+HTTP update endpoint for persistent edits.</p>
 <h2 id="the-graph-as-integers">The graph as integers</h2>
 <p><code>g.edges()</code>, <code>g.csr()</code>, <code>g.edgeChunks()</code>, <code>g.queryEdges()</code> and <code>g.nodeTerms()</code> return
 <code>Uint32Array</code>s (copies, safe across wasm memory growth) with no term decoded.
@@ -926,7 +976,7 @@ measurements and the which-level-when table live on the dedicated page:
 <tr><td>Encrypted files (age)</td><td>✅ 0.9.0</td><td><code>identity</code>, <code>passphrase</code> on <code>open()</code></td></tr>
 <tr><td>Custom headers / custom readers</td><td>⏳</td><td>planned</td></tr>
 <tr><td>Builder (card, pyramid options)</td><td>⏳</td><td>use <code>build()</code> or the Python/CLI builders</td></tr>
-<tr><td>Editing a local file (SPARQL Update)</td><td>—</td><td>the SQLite sidecar of <code>rete local</code> / Python <code>open_local()</code> needs file locking, which wasm32 does not have. Send updates to a <a href="https://github.com/caviri/rete/tree/main/clients/server#updates"><code>rete-server</code></a> or <code>rete serve</code> over HTTP instead</td></tr>
+<tr><td>Persistent SPARQL Update</td><td>Browser</td><td><code>openLocal()</code> uses SQLite in OPFS or IndexedDB. See <a href="#persistent-browser-edits">Persistent browser edits</a>.</td></tr>
 </tbody></table>
 <p>For contributors — how the package builds its engine from the crates, the
 sync-XHR bridge, and the release procedure:

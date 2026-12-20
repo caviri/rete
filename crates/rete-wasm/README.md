@@ -59,3 +59,19 @@ See the [browser API guide](https://caviri.github.io/rete/docs/browser.html), th
 ## License
 
 Apache-2.0. See `LICENSE`.
+
+## Local edits
+
+Both `Graph` and `RemoteGraph` expose `content_hash()`, `set_delta(rowsJson)`
+and `plan_update(rowsJson, sparql)`. Use the JavaScript package's
+`openLocal()` for browser storage, worker management and transactions.
+
+A storage adapter passes a JSON array of `[[s, p, o, g], present]` entries
+using RDF tokens, null for the default graph and boolean membership. Each
+entry must differ from the base identified by `content_hash()`. Under an
+exclusive lock, read committed entries and call `plan_update`. It returns
+JSON `[inserted, deleted, patch]`. Apply the patch atomically, deleting a
+stored entry when its membership is null. A failed request commits nothing.
+Call `set_delta` with the current committed entries before each query. This
+replaces any previous view and retains the base range cache. Free live
+cursors before changing a view.
