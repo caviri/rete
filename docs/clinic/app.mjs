@@ -539,28 +539,36 @@ function render() {
   return travel;
 }
 
+function loading(message) {
+  if ($("startup").open) text("startupStatus", message);
+}
+
 async function switchStore(next) {
   pause();
   await task(async () => {
     if (!base && config) {
+      loading("Building the patient graph…");
       base = await build(seed, "nt");
       const link = document.querySelector('a[href="clover.rete"]');
       link.href = blobURL(base);
       link.download = "clover.rete";
     }
     if (!base) {
+      loading("Loading patient records…");
       const response = await fetch("./clover.rete");
       if (!response.ok) throw new Error("Could not open the clinic base file.");
       base = new Uint8Array(await response.arrayBuffer());
     }
     const start = performance.now();
     let candidate;
+    loading("Opening " + stores[next] + "…");
     $("notice").hidden = true;
     try {
       candidate = await openLocal(base, { storage: next });
     } catch (error) {
       if (graph || next !== "sqlite-opfs") throw error;
       next = "indexeddb";
+      loading("Opening IndexedDB…");
       candidate = await openLocal(base, { storage: next });
       text("notice", "SQLite could not open here. This week is using IndexedDB. " + error.message);
       $("notice").hidden = false;
@@ -568,6 +576,7 @@ async function switchStore(next) {
     lastOpen = performance.now() - start;
     let saved;
     try {
+      loading("Restoring clinic activity…");
       saved = await readWeek(candidate);
     } catch (error) {
       await candidate.close();
@@ -742,8 +751,13 @@ $("days").onclick = (e) => {
   selected = Number(day);
   timeline(true);
 };
-if (!inside("streams"))
-  await new Promise((resolve) => $("clinic").addEventListener("load", resolve, { once: true }));
+loading("Opening the appointment book…");
+if (!inside("streams")) {
+  const frame = $("clinic");
+  if (frame.contentDocument?.readyState !== "complete" || frame.contentWindow.location.href === "about:blank")
+    await new Promise((resolve) => frame.addEventListener("load", resolve, { once: true }));
+  if (!inside("streams")) throw new Error("The appointment book could not load. Please try again.");
+}
 const panes = createPanes($("clinic"));
 const renderStreams = createStreams(inside);
 const ward = createWard(inside, pause, showDetail);
@@ -1178,6 +1192,7 @@ try {
   if (localStorage.getItem("clover-store") === "indexeddb") preferred = "indexeddb";
 } catch {}
 await switchStore(preferred);
+if ($("error").hidden) $("startup").close();
 const params = new URLSearchParams(location.search);
 setupTour({
   panes,

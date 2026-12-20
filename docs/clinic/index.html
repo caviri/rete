@@ -22,17 +22,167 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Clover Vet · Rete clinic simulator</title>
-    <link rel="stylesheet" href="timings.css" />
     <link rel="icon" href="blondie-logo.png" />
+    <!-- Keep the opening screen independent of the app's styles, fonts and modules. -->
+    <link rel="modulepreload" href="app.mjs" />
+    <style>
+      #startup {
+        position: fixed;
+        inset: 0;
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        padding: 24px;
+        border: 0;
+        border-radius: 0;
+        outline: none;
+        overflow: auto;
+        text-align: center;
+        font: 15px/1.5 system-ui, sans-serif;
+        color: #123f35;
+        background: radial-gradient(ellipse at 50% 43%, #f9fff8, #ddf4e9);
+      }
+      #startup[open] { display: grid; place-items: safe center }
+      #startup::backdrop { background: #ddf4e9 }
+      #startup section { width: min(100%, 350px); min-width: 0 }
+      #startup svg { display: block; width: min(92%, 43vh, 272px); height: auto; margin: auto }
+      #startup h1 { margin: 12px 0 4px; font: 800 clamp(28px, 6vw, 36px)/1.2 system-ui, sans-serif; letter-spacing: -.055em }
+      #startup p { margin: 0; color: #42685f; overflow-wrap: anywhere }
+      #startup .track { width: 72%; height: 6px; background: #cce7dc; border-radius: 5px; margin: 20px auto 0; overflow: hidden }
+      #startup .track::before {
+        content: "";
+        display: block;
+        width: 45%;
+        height: 100%;
+        background: #08745c;
+        border-radius: inherit;
+        animation: clinicLoad 1.35s ease-in-out infinite alternate;
+      }
+      #startup .heart { animation: clinicPulse 1s steps(3) infinite alternate }
+      @keyframes clinicLoad { to { transform: translateX(122%) } }
+      @keyframes clinicPulse { to { transform: translateY(-3px) } }
+      #startup #startupRetry { margin-top: 22px }
+      #startup button {
+        display: inline-block;
+        margin: 12px 3px 0;
+        padding: 10px 18px;
+        min-height: 44px;
+        color: white;
+        background: #08745c;
+        border: none;
+        border-radius: 9px;
+        font: 600 15px system-ui, sans-serif;
+        cursor: pointer;
+      }
+      #startup [hidden], #startup.failed .track { display: none }
+      #startup.failed .heart { animation: none }
+      @media (prefers-reduced-motion: reduce) {
+        #startup .heart, #startup .track::before { animation: none }
+        #startup .track::before { width: 100% }
+      }
+    </style>
+  </head>
+  <body class="lab">
+    <dialog id="startup" aria-labelledby="startupTitle" aria-describedby="startupStatus">
+      <section>
+        <svg viewBox="0 0 128 64" shape-rendering="crispEdges" aria-hidden="true">
+          <defs>
+            <g id="clinicTree">
+              <path fill="#184d40" d="M-2 0v-7h-6v-3h-2v-12h2v-5h3v-3H5v3h3v5h2v12H8v3H2v7Z"/>
+              <path fill="#499f76" d="M-6-9v-3h-2v-10h2v-4h3v-2h6v2h3v4h2v10H6v3Z"/>
+              <path fill="#91ce83" d="M-8-14v-8h2v-4h3v-2h6v3H0v3h-4v8Z"/>
+              <path fill="#184d40" d="M-1-7v-10h2v4h3v2H1v4Z"/>
+            </g>
+            <g id="clinicWindow">
+              <path fill="#184d40" d="M0 0h14v13H0Z"/>
+              <path fill="#ffdb8b" d="M2 2h10v9H2Z"/>
+              <path fill="#ffad68" d="M2 2h10v3H2Z"/>
+              <path fill="#184d40" d="M6 1h2v11H6Z"/>
+              <path fill="#499f76" d="M-1 13h16v2H-1Z"/>
+            </g>
+          </defs>
+          <path fill="#bee4cd" d="M8 57h112v3H8Zm14 3h84v2H22Z"/>
+          <use href="#clinicTree" x="18" y="57"/>
+          <use href="#clinicTree" x="110" y="57"/>
+          <path fill="#184d40" d="M23 58v-2h6V33h-3v-8h3v-5h3v-4h64v4h3v5h3v8h-3v23h6v2Z"/>
+          <path fill="#fff1cd" d="M31 33h66v23H31Z"/>
+          <path fill="#edc392" d="M31 33h66v3H31Zm0 20h66v3H31Z"/>
+          <path fill="#de694e" d="M28 31v-5h3v-5h3v-3h60v3h3v5h3v5Z"/>
+          <path fill="#ffab70" d="M31 26v-5h3v-3h60v3H35v5Z"/>
+          <path fill="#a94338" d="M28 28h72v3H28Z"/>
+          <use href="#clinicWindow" x="36" y="37"/>
+          <use href="#clinicWindow" x="78" y="37"/>
+          <path fill="#184d40" d="M52 15h24v41H52Z"/>
+          <path fill="#fffae7" d="M54 17h20v39H54Z"/>
+          <path fill="#08745c" d="M61 20h6v5h5v5h-5v5h-6v-5h-5v-5h5Z"/>
+          <path fill="#184d40" d="M56 38h16v18H56Z"/>
+          <path fill="#8fd6ca" d="M58 40h5v12h-5Zm7 0h5v12h-5Z"/>
+          <path fill="#effffb" d="M58 42h5v2h-5Zm7 0h5v2h-5Z"/>
+          <path class="heart" fill="#ec6659" d="M59 4h4v2h2V4h4v2h2v3h-2v2h-2v2h-2v1h-2v-1h-2v-2h-2v-2h-2V6h2Z"/>
+        </svg>
+        <h1 id="startupTitle">Clover Vet</h1>
+        <p id="startupStatus" role="status">Preparing the clinic…</p>
+        <div class="track" aria-hidden="true"></div>
+        <div id="startupRetry" hidden>
+          <p role="status">Still working. You can wait or try again.</p>
+          <button id="reloadClinic">Try again</button>
+          <button id="startupDev" hidden>Open Rete Dev</button>
+        </div>
+      </section>
+    </dialog>
+    <script>
+      // Show the clinic before the browser waits for the rest of the page.
+      {
+        const screen = document.getElementById("startup");
+        const retry = document.getElementById("startupRetry");
+        const dev = document.getElementById("startupDev");
+        const timer = setTimeout(() => (retry.hidden = false), 12000);
+        screen.oncancel = (event) => event.preventDefault();
+        screen.onclose = () => clearTimeout(timer);
+        dev.onclick = () => screen.close();
+        document.getElementById("reloadClinic").onclick = () => location.reload();
+        screen.showModal();
+
+        // Multi-month runs build the base graph here. The weekly demo only needs WASM in its worker.
+        if (new URLSearchParams(location.search).has("months")) {
+          const engine = document.createElement("link");
+          engine.rel = "preload";
+          engine.as = "fetch";
+          engine.crossOrigin = "anonymous";
+          engine.href = "../engine/rete_wasm_bg.wasm";
+          document.head.append(engine);
+        }
+
+        document.addEventListener("DOMContentLoaded", async () => {
+          let message;
+          try {
+            await import("./app.mjs");
+            if (!screen.open) return;
+            // The app opened but its store failed. Keep the storage switch accessible.
+            dev.hidden = false;
+            message = document.getElementById("error").textContent;
+          } catch (error) {
+            console.error(error);
+            message = "Some clinic files couldn’t load. Check your connection and try again.";
+          }
+          clearTimeout(timer);
+          screen.classList.add("failed");
+          document.getElementById("startupStatus").textContent = "Couldn’t open the clinic.";
+          retry.querySelector("p").textContent = message;
+          retry.hidden = false;
+        });
+      }
+    </script>
+    <link rel="stylesheet" href="timings.css" />
     <link rel="stylesheet" href="clinic.css" />
     <link rel="stylesheet" href="workspace.css" />
     <link rel="stylesheet" href="runs.css" />
     <link rel="stylesheet" href="inspect.css" />
     <link rel="stylesheet" href="developer.css" />
     <link rel="stylesheet" href="tour.css" />
-    <script type="module" src="app.mjs"></script>
-  </head>
-  <body class="lab">
     <aside class="banner">
       <div class="wrap">
         <a href="https://dotrete.io/" target="_blank" rel="noopener noreferrer"
