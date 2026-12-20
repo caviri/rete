@@ -5,7 +5,7 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
-## [0.9.1] - 2026-12-19
+## [0.9.1] - 2026-12-20
 
 0.9.1 is a fix release. `FILTER NOT EXISTS` over a group with a `FILTER` on an
 outer variable returned wrong answers (#551). Two `0x09` conversions sharing a
