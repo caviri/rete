@@ -67,6 +67,9 @@ export const APP_PAGES = [
   { page: "neuro-showcase.html", section: "Explore in the browser",
     title: "Neuromorphology — 3D neurons and astrocytes",
     guide: "neuro-showcase-guide.html" },
+  { page: "clinic/index.html", canonical: "docs/clinic/index.html", section: "Explore in the browser",
+    title: "Clover Vet — local graph updates in a veterinary clinic",
+    guide: "clinic-guide.html" },
   { page: "jslab.html", section: "Explore in the browser",
     title: "JS lab — rete × D3 in the page",
     guide: "jslab-guide.html" },
@@ -116,7 +119,7 @@ function block(entry) {
     }
   }
   if (!description) throw new Error(`${entry.page}: no description (guide ${entry.guide} missing?)`);
-  const url = `${BASE}${entry.page}`;
+  const url = `${BASE}${entry.canonical || entry.page}`;
   const image = `${BASE}og/doc/${slug}.png`;
   return [
     START,

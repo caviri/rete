@@ -15,6 +15,7 @@ The [worked examples](recipes.md) explain how to apply these ideas yourself.
 
 | Application | What you can explore |
 |---|---|
+| [Clover Vet](clinic-guide.md) | Run a veterinary clinic, track local graph updates and compare SQLite with IndexedDB |
 | [Football](football.md) | Match events and positional snapshots |
 | [Subtitle timeline](subtitles-guide.md) | Dialogue aligned across languages |
 | [Human anatomy](anatomy-guide.md) | Anatomical relationships and 3D structures |
