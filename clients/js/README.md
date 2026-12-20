@@ -58,6 +58,64 @@ Remote opens use synchronous XHR range reads, so they work:
 On a browser **main thread**, open bytes instead, or move the graph into a
 worker. The host serving the file must send CORS headers and honor `Range`.
 
+## Persistent browser edits
+
+Use `openLocal` in a secure browser context (HTTPS or localhost) with Web
+Locks. It accepts bytes or an HTTP(S) URL. The base file stays immutable.
+A page starts a dedicated module worker. Calling from a dedicated worker
+uses that worker directly. Remote files still need CORS and range support.
+
+```js
+import { build, openLocal } from "rete-graph";
+
+const bytes = await build("<urn:alice> <urn:city> <urn:Basel> .");
+const g = await openLocal(bytes); // default storage is "sqlite-opfs"
+try {
+  await g.update(`
+    DELETE { <urn:alice> <urn:city> ?old }
+    INSERT { <urn:alice> <urn:city> <urn:Zurich> }
+    WHERE  { <urn:alice> <urn:city> ?old }
+  `);
+  const [row] = await g.query("SELECT ?city WHERE { <urn:alice> <urn:city> ?city }");
+  console.log(row.city.value); // urn:Zurich
+  console.log(await g.changes()); // added and deleted RDF quads
+} finally {
+  await g.close(); // keeps the edits
+}
+```
+
+Choose `await openLocal(bytes, { storage: "indexeddb" })` for IndexedDB,
+including on browsers without OPFS synchronous access. SQLite uses the OPFS
+sync access handle pool with a rollback journal and needs no cross-origin
+isolation headers. IndexedDB only loads SQLite for sidecar import or export.
+Each backend keeps its own edits, keyed by base content hash within the
+origin and browser profile. A different file at the same URL gets a separate
+view. A failed open reports the error and never silently switches stores.
+
+Each `update()` is atomic. A Web Lock covers reading committed edits,
+evaluating WHERE and committing the patch across tabs. The result counts
+`inserted` and `deleted` quads. INSERT DATA, DELETE DATA, DELETE/INSERT WHERE,
+CLEAR and DROP use the native editor's semantics. LOAD and USING are unsupported.
+Each `query()` or `queryRaw()` sees a fresh snapshot. Ordinary `open()` sees
+only the base. Each operation reads the edits into memory, so keep edits
+small enough for the browser even below the 2,000,000-quad limit.
+
+**Back up edits.** Clearing site data deletes local edits. Remote bases still
+require connectivity for uncached ranges. `await g.exportSidecar()` returns a
+standalone SQLite database as a Uint8Array for either backend. Save it beside
+the matching fresh base as `graph.rete.sqlite` to use `rete local`. Avoid
+overwriting a live sidecar. `await g.importSidecar(bytes)` replaces all edits
+with a trusted layout-2 sidecar for the same base. Close native writers and
+checkpoint their WAL before copying the database. `await g.resetChanges()`
+discards edits for this base in the selected store.
+
+**Deployment.** Serve the package's `dist/` assets together on the same
+origin, including the worker, JS modules and both WASM files. With a bundler
+or CDN script, copy `dist/` to a static directory and pass
+`{ workerUrl: "/rete/local-worker.js" }` on the page. The single-file bundle
+alone still supports read-only use. Node users can use the native CLI or an
+HTTP update endpoint for persistent edits.
+
 ## API sketch
 
 `query()` returns `{var: Term}` rows for SELECT, a boolean for ASK, and

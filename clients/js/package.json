@@ -29,6 +29,7 @@
   },
   "devDependencies": {
     "@comunica/query-sparql": "^4.0.0",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
     "esbuild": "^0.25.0",
     "oxigraph": "^0.5.9"
   }

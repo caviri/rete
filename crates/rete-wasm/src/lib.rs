@@ -14,6 +14,7 @@ use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
 mod edges;
+mod edit;
 mod federate;
 mod limits;
 pub use edges::{CsrArrays, EdgeArrays, EdgeStream, QueryColumns};
