@@ -645,10 +645,10 @@ in), the example <code>.rete</code> files (<code>scripts/build_examples.sh</code
 moved under <code>## [X.Y.Z] - date</code> (the 0.3.6 cut, #315, is a complete
 example). Run the publish gate before merging:
 <code>docker compose run --rm dev bash scripts/release_check.sh security</code>.
-Run the <a href="testing.html#run-the-on-demand-torture-suite">torture suite</a> too,
-<code>bash scripts/torture.sh --mode standard</code>: no workflow builds it, so a
-release is the one time something does (it had stopped compiling before
-0.9.0 and nobody saw).</li>
+The lockfiles include <code>tests/torture/Cargo.lock</code>: CI's <code>torture</code> job
+builds the <a href="testing.html#run-the-torture-suite">torture suite</a> with <code>--locked</code>
+and fails on one left at the old version. That job runs standard mode;
+for a release, run the soak too: <code>bash scripts/torture.sh --mode soak</code>.</li>
 <li><strong>Merge it</strong> (squash) once CI is green.</li>
 <li><strong>Push the tag</strong> on the merge commit:
 <code>git tag vX.Y.Z &lt;merge-sha&gt; &amp;&amp; git push origin vX.Y.Z</code>. Nothing after it
@@ -812,7 +812,8 @@ in dependency order through the same protected job.</p>
 <p>Every lockfile in the repository is audited, not only the workspace's:
 <code>scripts/audit_lockfiles.py</code> runs <code>cargo audit</code> on the workspace, the Python
 wheels (PyPI and Pyodide), the R package, the Java client's wasm (resolved
-fresh, as its build does), the desktop File Explorer and the fuzz harness, and
+fresh, as its build does), the desktop File Explorer, the fuzz harness and the
+torture harness, and
 <code>npm audit --omit=dev</code> on the npm packages that ship (<code>rete-graph</code>, the Claude
 Desktop extension, the playground's CodeMirror bundle). The list, and the only
 advisories it lets through, live in <code>lockfile-audit.toml</code>:</p>

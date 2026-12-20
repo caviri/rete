@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# On-demand SQLite/TH3/SQLLogicTest-inspired exhaustive torture test runner.
+# SQLite/TH3/SQLLogicTest-inspired exhaustive torture test runner.
 #
-# Never invoked in CI. Runs directly with local `cargo` when available, or
+# CI's `torture` job runs the same harness in standard mode (with --locked and
+# the release CLI as RETE_BIN); this script is for running it yourself, in any
+# mode. Runs directly with local `cargo` when available, or
 # falls back to the prebuilt `kato-blob-dev:latest` container when `cargo` is
 # absent (or when `RETE_TORTURE_DOCKER=1` is set).
 #

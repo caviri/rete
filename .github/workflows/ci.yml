@@ -47,6 +47,7 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       scholar: ${{ steps.filter.outputs.scholar }}
       shell: ${{ steps.filter.outputs.shell }}
+      torture: ${{ steps.filter.outputs.torture }}
       browser_live: ${{ steps.filter.outputs.browser_live }}
       audit: ${{ steps.filter.outputs.audit }}
     steps:
@@ -171,6 +172,23 @@ jobs:
               - '**/*.sh'
               - 'tests/shellcheck/**'
               - '.github/workflows/ci.yml'
+            torture:
+              # The differential harness under tests/torture. It is its own
+              # Cargo project, outside the workspace, so nothing the `rust`
+              # filter starts compiles it: a rete-core API change (#644) left
+              # it unable to build for a whole release with every job green.
+              # Its inputs are the engine, the harness and its cases, and the
+              # three files the `playground` suite reads.
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+              - 'tests/torture/**'
+              - 'web/playground-src/catalog.js'
+              - 'web/preview/answers.json'
+              - 'docs/playground.html'
+              - '.devcontainer/**'
+              - '.github/workflows/ci.yml'
             browser_live:
               # Which PRs run the FULL browser gate, live-R2 checks included,
               # instead of `--local`. Every `requiresLiveR2` check in
@@ -244,6 +262,7 @@ jobs:
       needs.changes.outputs.wasm == 'true' ||
       needs.changes.outputs.docs == 'true' ||
       needs.changes.outputs.scholar == 'true' ||
+      needs.changes.outputs.torture == 'true' ||
       needs.changes.outputs.audit == 'true'
     runs-on: ubuntu-latest
     outputs:
@@ -751,6 +770,49 @@ jobs:
       - name: Publish the measured score
         if: always()
         run: cat conformance.json 2>/dev/null || echo "no score produced"
+
+  torture:
+    name: torture
+    # tests/torture cross-checks rete against Oxigraph over a matrix of file
+    # layouts (0x08 and 0x09, 6, 3 and 2 permutations, typed values, FSST,
+    # in-RAM and external builds, resident and lazy readers). It used to be
+    # run by hand only, and no workflow even compiled it, so it stopped
+    # building after #644 and nobody saw until the 0.9.1 release. This job
+    # builds it and runs every suite in standard mode, the mode
+    # docs/release.md asks for before a tag. Once built that is about a
+    # minute and a half; the two release builds are the cost.
+    #
+    # --locked: the harness has its own tracked Cargo.lock. Without it every
+    # run would resolve Oxigraph's dependencies afresh and could change its
+    # verdict with no rete commit. A release moves rete-core's version in that
+    # lockfile like in the others, and this job fails when it was left behind.
+    #
+    # RETE_BIN turns on the harness's subprocess checks of the `rete` binary;
+    # without it they are skipped with a note, which reads as green.
+    needs: [changes, image]
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.torture == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ env.RETE_DEV_ARTIFACT }}
+          path: /tmp
+      - run: docker load --input /tmp/rete-dev.tar
+      - name: Every torture suite, standard mode, against Oxigraph
+        run: |
+          docker run --rm --user root \
+            -e CARGO_HOME=/usr/local/cargo -e RUSTUP_HOME=/usr/local/rustup \
+            -e CARGO_TARGET_DIR=/work/target \
+            -e RETE_BIN=/work/target/release/rete \
+            -v "$PWD:/work" -w /work "${{ needs.image.outputs.tag }}" \
+            sh -lc 'set -eu
+              git config --global --add safe.directory /work
+              cargo build --release --locked -p rete-cli
+              cargo run --release --locked --manifest-path tests/torture/Cargo.toml -- --mode standard'
 
   preview:
     name: playground preview artifact

@@ -72,12 +72,13 @@ is the source of truth if these thresholds change.
 from a pinned standards suite pass? Keep that score separate from line
 coverage and from [performance measurements](benchmarks.md).
 
-## Run the on-demand torture suite
+## Run the torture suite
 
-For deep pre-release verification, `tests/torture` houses a standalone,
-SQLite/TH3/SQLLogicTest-inspired differential torture harness (`rete-torture`).
-It is **on-demand only** and deliberately excluded from the Cargo workspace and
-every GitHub Actions workflow so routine pushes and PRs stay fast.
+`tests/torture` houses a standalone, SQLite/TH3/SQLLogicTest-inspired
+differential torture harness (`rete-torture`). It is its own Cargo project,
+outside the workspace, so `cargo test --workspace` does not build it. CI's
+`torture` job does, and runs every suite in standard mode on any change to the
+engine, the harness or the catalog. Run it yourself for the other modes:
 
 ```sh
 bash scripts/torture.sh --list
@@ -96,6 +97,12 @@ answers against Oxigraph across ten suites: `playground`, `operations`,
 `blobs`, `geosparql`, `crypto`, `multimodal`, `reasoning`, `languages`,
 `ingest` and `anomaly`. Pass `--mode soak --seed <u64>` for extended randomized
 metamorphic and hostile-byte fuzzing, or `--json` for machine-readable output.
+`--live` adds range reads of the published datasets, and `RETE_BIN=<path>` adds
+checks of a built `rete` binary; CI sets the second, not the first.
+
+The harness has its own `tests/torture/Cargo.lock`, and CI builds with
+`--locked`. After a version bump, or a change to its dependencies, refresh it
+there with `cargo update -p rete-core -p rete-graph` and commit it.
 
 ## Understand a CI run
 
@@ -108,6 +115,7 @@ relevant jobs using the pinned development image where applicable.
 | Quality and coverage | Rust behavior, supported feature builds and exercised lines |
 | WASM and browser | Browser artifacts match their source; browser checks use that exact build |
 | Interop and conformance | Behavior against real external tools and the pinned W3C suite |
+| Torture | The same answers as Oxigraph across every file layout the builder can write |
 | Security | Dependency advisories, licences and allowed dependency sources |
 | MSRV and package | The declared minimum Rust version and distributable package contents |
 | Docs | Warning-free Rust documentation, regenerated HTML and valid local links |

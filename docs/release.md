@@ -27,10 +27,10 @@ all its assets, the container images, and the File Explorer installers.
    moved under `## [X.Y.Z] - date` (the 0.3.6 cut, #315, is a complete
    example). Run the publish gate before merging:
    `docker compose run --rm dev bash scripts/release_check.sh security`.
-   Run the [torture suite](testing.md#run-the-on-demand-torture-suite) too,
-   `bash scripts/torture.sh --mode standard`: no workflow builds it, so a
-   release is the one time something does (it had stopped compiling before
-   0.9.0 and nobody saw).
+   The lockfiles include `tests/torture/Cargo.lock`: CI's `torture` job
+   builds the [torture suite](testing.md#run-the-torture-suite) with `--locked`
+   and fails on one left at the old version. That job runs standard mode;
+   for a release, run the soak too: `bash scripts/torture.sh --mode soak`.
 2. **Merge it** (squash) once CI is green.
 3. **Push the tag** on the merge commit:
    `git tag vX.Y.Z <merge-sha> && git push origin vX.Y.Z`. Nothing after it
@@ -215,7 +215,8 @@ in dependency order through the same protected job.
 Every lockfile in the repository is audited, not only the workspace's:
 `scripts/audit_lockfiles.py` runs `cargo audit` on the workspace, the Python
 wheels (PyPI and Pyodide), the R package, the Java client's wasm (resolved
-fresh, as its build does), the desktop File Explorer and the fuzz harness, and
+fresh, as its build does), the desktop File Explorer, the fuzz harness and the
+torture harness, and
 `npm audit --omit=dev` on the npm packages that ship (`rete-graph`, the Claude
 Desktop extension, the playground's CodeMirror bundle). The list, and the only
 advisories it lets through, live in `lockfile-audit.toml`:

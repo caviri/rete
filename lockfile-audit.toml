@@ -58,8 +58,7 @@ ships = "nothing (the cargo-fuzz harness), audited so its lockfile stays honest"
 
 [[cargo]]
 path = "tests/torture"
-lockfile = "generated"
-skip = "on-demand SQLite-style torture test harness; never runs in CI and ships nothing"
+ships = "nothing (the torture harness, which CI's `torture` job builds with --locked), audited so its lockfile stays honest"
 
 # ---------------------------------------------------------------------------
 # npm packages, audited with `npm audit --omit=dev`: only what ships. Build and
@@ -101,7 +100,7 @@ skip = "experiment, ships nothing"
 [[exception]]
 id = "RUSTSEC-2026-0194"
 crate = "quick-xml"
-lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/duckdb", "clients/tauri/src-tauri", "fuzz"]
+lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/duckdb", "clients/tauri/src-tauri", "fuzz", "tests/torture"]
 reason = """
 quick-xml 0.37.5: quadratic duplicate-attribute scan, fixed in 0.41. Every
 published oxrdfxml and sparesults (latest checked: oxrdfxml 0.2.5 and
@@ -114,7 +113,7 @@ review_by = 2027-01-21
 [[exception]]
 id = "RUSTSEC-2026-0195"
 crate = "quick-xml"
-lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/duckdb", "clients/tauri/src-tauri", "fuzz"]
+lockfiles = [".", "clients/python", "clients/r/src/rust", "clients/java/ffi", "clients/duckdb", "clients/tauri/src-tauri", "fuzz", "tests/torture"]
 reason = """
 quick-xml 0.37.5: unbounded namespace-declaration allocation in NsReader, fixed
 in 0.41. Same blocker and same exposure as RUSTSEC-2026-0194."""

@@ -675,11 +675,12 @@ is the source of truth if these thresholds change.</p>
 <p><a href="conformance.html">SPARQL conformance</a> asks a different question: how many cases
 from a pinned standards suite pass? Keep that score separate from line
 coverage and from <a href="benchmarks.html">performance measurements</a>.</p>
-<h2 id="run-the-on-demand-torture-suite">Run the on-demand torture suite</h2>
-<p>For deep pre-release verification, <code>tests/torture</code> houses a standalone,
-SQLite/TH3/SQLLogicTest-inspired differential torture harness (<code>rete-torture</code>).
-It is <strong>on-demand only</strong> and deliberately excluded from the Cargo workspace and
-every GitHub Actions workflow so routine pushes and PRs stay fast.</p>
+<h2 id="run-the-torture-suite">Run the torture suite</h2>
+<p><code>tests/torture</code> houses a standalone, SQLite/TH3/SQLLogicTest-inspired
+differential torture harness (<code>rete-torture</code>). It is its own Cargo project,
+outside the workspace, so <code>cargo test --workspace</code> does not build it. CI's
+<code>torture</code> job does, and runs every suite in standard mode on any change to the
+engine, the harness or the catalog. Run it yourself for the other modes:</p>
 <pre><code class="language-sh">bash scripts/torture.sh --list
 bash scripts/torture.sh --mode fast
 bash scripts/torture.sh --mode standard
@@ -694,7 +695,12 @@ triple-term strings, in-RAM vs external disk-spill builds, and resident vs lazy
 answers against Oxigraph across ten suites: <code>playground</code>, <code>operations</code>,
 <code>blobs</code>, <code>geosparql</code>, <code>crypto</code>, <code>multimodal</code>, <code>reasoning</code>, <code>languages</code>,
 <code>ingest</code> and <code>anomaly</code>. Pass <code>--mode soak --seed &lt;u64&gt;</code> for extended randomized
-metamorphic and hostile-byte fuzzing, or <code>--json</code> for machine-readable output.</p>
+metamorphic and hostile-byte fuzzing, or <code>--json</code> for machine-readable output.
+<code>--live</code> adds range reads of the published datasets, and <code>RETE_BIN=&lt;path&gt;</code> adds
+checks of a built <code>rete</code> binary; CI sets the second, not the first.</p>
+<p>The harness has its own <code>tests/torture/Cargo.lock</code>, and CI builds with
+<code>--locked</code>. After a version bump, or a change to its dependencies, refresh it
+there with <code>cargo update -p rete-core -p rete-graph</code> and commit it.</p>
 <h2 id="understand-a-ci-run">Understand a CI run</h2>
 <p>The <a href="https://github.com/caviri/rete/blob/main/.github/workflows/ci.yml">main workflow</a>
 first detects which parts of the repository changed. It then runs the
@@ -703,6 +709,7 @@ relevant jobs using the pinned development image where applicable.</p>
 <tr><td>Quality and coverage</td><td>Rust behavior, supported feature builds and exercised lines</td></tr>
 <tr><td>WASM and browser</td><td>Browser artifacts match their source; browser checks use that exact build</td></tr>
 <tr><td>Interop and conformance</td><td>Behavior against real external tools and the pinned W3C suite</td></tr>
+<tr><td>Torture</td><td>The same answers as Oxigraph across every file layout the builder can write</td></tr>
 <tr><td>Security</td><td>Dependency advisories, licences and allowed dependency sources</td></tr>
 <tr><td>MSRV and package</td><td>The declared minimum Rust version and distributable package contents</td></tr>
 <tr><td>Docs</td><td>Warning-free Rust documentation, regenerated HTML and valid local links</td></tr>
