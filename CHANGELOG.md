@@ -5,8 +5,30 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-20
+
+0.9.1 is a fix release. `FILTER NOT EXISTS` over a group with a `FILTER` on an
+outer variable returned wrong answers (#551). Two `0x09` conversions sharing a
+folder could write a corrupt file with exit 0: check `0x09` files that 0.9.0
+converted side by side with `rete verify`. Joins over a remote `0x09` file made
+more requests than on the same graph in `0x08`. Files written by 0.9.0 read the
+same, and nothing in the format changes. One addition: `openLocal()` in the
+JavaScript client runs SPARQL Update on a graph in the browser.
+
 ### Added
 
+- **JavaScript: `openLocal()` edits a graph in the browser (#654).**
+  `openLocal(bytes)` or `openLocal(url)` runs SPARQL Update on a local or
+  range-read `.rete` file without changing it. The edits stay in the browser,
+  kept by origin and by the base file's content hash: SQLite on OPFS by
+  default, IndexedDB with `{ storage: "indexeddb" }`. Each `update()` is
+  atomic and takes a Web Lock, so tabs do not lose each other's writes.
+  `changes()` lists the edits, `resetChanges()` discards them, and
+  `exportSidecar()` / `importSidecar()` move them to and from the SQLite file
+  `rete local` reads. It needs a secure context and the package's `dist/`
+  files served from the page's origin; `open()` still reads only the base.
+  `LOAD` and `USING` are refused, as in `rete local`. See
+  [JavaScript](docs/javascript.md#persistent-browser-edits).
 - Playground: each dataset in the picker shows its file format (`0x05`–`0x09`)
   as a tag, also in its details. The catalog declares it, and the catalog
   check fails when a published file's header says otherwise.
@@ -19,6 +41,40 @@ versioning for its Rust, CLI, and WASM APIs from 1.0.0 onward.
 
 ### Fixed
 
+- `FILTER (NOT) EXISTS` gave wrong answers when an expression inside its group
+  named a variable bound outside it: `?x :v ?v FILTER NOT EXISTS { ?o :v ?w
+  FILTER(?w > ?v) }`, the usual way to ask for the largest value, returned
+  every `?x` (#551). The group was evaluated once, alone, where `?v` has no
+  value. A group whose `FILTER`, `BIND`, `OPTIONAL` condition or nested
+  `EXISTS` reads the outer row now sees that row's values, in every engine
+  (CLI, libraries, browser). Other groups run as before. When the group is one
+  `FILTER` over patterns, the patterns are still evaluated once: on a million
+  values the query above takes 1.5 s, and the largest value of each item
+  (`?o :item ?i ; :v ?w FILTER(?w > ?v)`) 2.2 s. A sub-select with `MAX`
+  answers the first in 0.05 s and is still the faster way to ask.
+- Two `rete convert --subject-layout shape` runs sharing a scratch folder (by
+  default the output's folder) wrote to the same scratch file: one could fail
+  with "No such file", or end with exit 0 and a corrupt `0x09` file. Each run
+  now names its own, and so do the typed-values and CSR scratch files, whose
+  names were told apart by the process id alone, which two containers can
+  share. Check `0x09` files that 0.9.0 converted side by side with
+  `rete verify`.
+- Joins over a remote `0x09` file read the shape order one probe at a time,
+  so card queries took up to twice as long as on the same graph in `0x08`
+  (ror: 2.3 s on `0x08`, 4.7 s on `0x09`, at 50 ms a request). A window of
+  probes now reads its map blocks, tile leaves and frames in one batch each,
+  and the columns a lookup decodes are kept for the next one (32 MiB). The
+  same queries now take as long as on `0x08` (ror 2.2 s, bph 5.4 s against
+  5.4 s, tracking 2.7 s against 2.8 s, swissubase 14.4 s against 13.4 to
+  14.2 s); answers are unchanged.
+- Playground: **Copy share URL** on a Cypher or GQL query, or on any tab other
+  than SPARQL, copies the link to that view. It copied the dataset's preview
+  page, which opens the SPARQL tab without the query (#637).
+- Playground: **Run** is disabled until the page has opened the dataset its
+  link names. The button was usable about a second earlier (longer on a slow
+  device), while the engine was still starting: a query run then ran on no
+  graph, and its output was replaced by the dataset's note. No rows, and no
+  error.
 - The plaza's bioexplora page answers queries again. Its file stores the photos
   as blobs since #646, which the plaza's 0.7.8 engine refused.
 - The catalog check reads `0x09` headers, and counts the postings full-text

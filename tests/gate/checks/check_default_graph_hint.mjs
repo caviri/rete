@@ -70,8 +70,8 @@ const main = async () => {
     const page = await browser.newPage();
     page.on("pageerror", (e) => pageErrors.push(String(e).slice(0, 200)));
     await page.goto(`http://localhost:${PGPORT}/playground.html${hash}`, { waitUntil: "domcontentloaded" });
-    // Run is enabled before WASM and IndexedDB finish loading. The playground
-    // exposes its tools after boot has applied the requested dataset or URL.
+    // Run is enabled when boot ends, and the playground exposes its tools
+    // right after, once boot has applied the requested dataset or URL.
     await page.waitForFunction(
       () => window.retePlaygroundTools && window.PlaygroundEditor && !document.getElementById("run").disabled,
       undefined,

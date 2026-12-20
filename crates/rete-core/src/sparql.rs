@@ -15,6 +15,7 @@ use crate::bgp::{Binding, PatternTerm, TriplePattern};
 use crate::file::Rete;
 
 mod aggregate;
+mod correlated;
 mod diag;
 mod distinct;
 mod distinct_union;
@@ -520,6 +521,9 @@ struct ExistsEntry {
     /// A fat BGP sub-plan probed per outer row instead of loaded (`None` when
     /// loading it whole is the cheaper plan).
     corr: Option<crate::bgp::CorrelatedProbe>,
+    /// A sub-plan with an expression that reads the outer row: evaluated for
+    /// each row that holds what it reads (`None` when no expression does).
+    by_row: Option<correlated::Correlated>,
 }
 
 /// An EXISTS sub-plan's solutions and their index, made once for all the
@@ -2906,6 +2910,166 @@ mod tests {
         assert_eq!(n(bodies[0]), 100);
         assert_eq!(n(bodies[9]), 100);
         assert_eq!(n(bodies[11]), 200);
+    }
+
+    /// An EXISTS group whose FILTER, BIND, OPTIONAL condition or nested EXISTS
+    /// names a variable of the row it is asked about reads that row's value
+    /// (#551). The group was evaluated alone: the expression was an error in
+    /// each of its rows, it had no solution, and NOT EXISTS kept every row.
+    #[test]
+    fn exists_expression_reads_the_outer_row() {
+        const INT: &str = "^^<http://www.w3.org/2001/XMLSchema#integer>";
+        let e = |n: &str| format!("<http://ex/{n}>");
+        let mut t: Vec<(String, String, String)> = Vec::new();
+        for (x, v) in [("x1", 10), ("x2", 30), ("x3", 20)] {
+            t.push((e(x), e("v"), format!("\"{v}\"{INT}")));
+        }
+        t.push((e("r1"), e("contains"), e("x1")));
+        t.push((e("x1"), e("next"), e("x3")));
+        t.push((e("x3"), e("next"), e("x2")));
+        let refs: Vec<(&str, &str, &str)> = t
+            .iter()
+            .map(|(s, p, o)| (s.as_str(), p.as_str(), o.as_str()))
+            .collect();
+        let rete = Rete::open(&rete_from(&refs)).unwrap();
+        let xs = |body: &str| -> Vec<String> {
+            let q = format!("PREFIX ex: <http://ex/> SELECT ?x WHERE {{ ?x ex:v ?v {body} }}");
+            let at = |floor: f64| {
+                crate::bgp::with_probe_floor(floor, || {
+                    let (_, sols) = eval_sparql(&rete, &q).unwrap();
+                    let mut v: Vec<String> = sols
+                        .iter()
+                        .map(|b| {
+                            b["x"]
+                                .trim_start_matches("<http://ex/")
+                                .trim_end_matches('>')
+                                .into()
+                        })
+                        .collect();
+                    v.sort();
+                    v
+                })
+            };
+            let whole = at(f64::MAX);
+            assert_eq!(at(0.0), whole, "{body}");
+            whole
+        };
+        // The largest value, the usual way to ask for it; and the rest.
+        assert_eq!(
+            xs("FILTER NOT EXISTS { ?o ex:v ?w FILTER(?w > ?v) }"),
+            ["x2"]
+        );
+        assert_eq!(
+            xs("FILTER EXISTS { ?o ex:v ?w FILTER(?w > ?v) }"),
+            ["x1", "x3"]
+        );
+        // An equality with the outer subject: what MINUS answers.
+        let not_held = ["x2", "x3"];
+        assert_eq!(
+            xs("FILTER NOT EXISTS { ?r ex:contains ?e FILTER(?e = ?x) }"),
+            not_held
+        );
+        assert_eq!(xs("MINUS { ?r ex:contains ?x }"), not_held);
+        // A BIND that computes from the outer value.
+        assert_eq!(
+            xs("FILTER EXISTS { ?o ex:v ?w BIND(?v + 10 AS ?t) FILTER(?w = ?t) }"),
+            ["x1", "x3"]
+        );
+        // BOUND of an outer variable is true inside the group.
+        assert!(xs("FILTER NOT EXISTS { ?o ex:v ?w FILTER(BOUND(?v) && ?w = 30) }").is_empty());
+        // The condition of an OPTIONAL in the group.
+        assert_eq!(
+            xs("FILTER EXISTS { ?o ex:v ?w OPTIONAL { ?o ex:next ?n FILTER(?w > ?v) } FILTER(BOUND(?n)) }"),
+            ["x1"]
+        );
+        // An EXISTS inside the group's FILTER, whose pattern names the outer
+        // variable: `?b` must have the outer row's value, not any value.
+        assert_eq!(
+            xs("FILTER EXISTS { ?a ex:next ?b FILTER EXISTS { ?b ex:v ?v } }"),
+            ["x2", "x3"]
+        );
+        // A nested group: its FILTER does not see the group around it, but it
+        // does see the row.
+        assert_eq!(
+            xs("FILTER NOT EXISTS { ?o ex:next ?p { ?q ex:v ?w FILTER(?w > ?v) } }"),
+            ["x2"]
+        );
+        // Under UNION, MINUS and GRAPH inside the group (this file has no
+        // named graph, so the last group has no solution).
+        assert_eq!(
+            xs("FILTER EXISTS { { ?o ex:v ?w FILTER(?w > ?v) } UNION { ?o ex:next ?x FILTER(?v > 25) } }"),
+            ["x1", "x2", "x3"]
+        );
+        assert_eq!(
+            xs("FILTER EXISTS { ?o ex:v ?w MINUS { ?o ex:v ?u FILTER(?u <= ?v) } }"),
+            ["x1", "x3"]
+        );
+        assert_eq!(
+            xs("FILTER NOT EXISTS { GRAPH ?g { ?o ex:v ?w FILTER(?w > ?v) } }"),
+            ["x1", "x2", "x3"]
+        );
+        // Rows that ask the same thing ask once: `x1` and `x3` each come
+        // twice, one row per triple.
+        assert_eq!(
+            xs(". ?x ?p ?z FILTER NOT EXISTS { ?o ex:v ?w FILTER(?w > ?v) }"),
+            ["x2"]
+        );
+        // Groups that read nothing of the row in an expression: as before.
+        assert_eq!(
+            xs("FILTER NOT EXISTS { ?x ex:v ?w FILTER(?w > 15) }"),
+            ["x1"]
+        );
+        assert_eq!(
+            xs("FILTER EXISTS { ?x ex:next ?y FILTER(?x != ex:x1) }"),
+            ["x3"]
+        );
+        assert_eq!(
+            xs("FILTER NOT EXISTS { ?o ex:v ?w FILTER(?w > 25) }"),
+            [""; 0]
+        );
+
+        // In value position, and under an aggregate.
+        let one = |q: &str| {
+            let (_, sols) = eval_sparql(&rete, &format!("PREFIX ex: <http://ex/> {q}")).unwrap();
+            sols.iter()
+                .map(|b| b.values().cloned().collect::<Vec<_>>().join(" "))
+                .collect::<Vec<_>>()
+        };
+        let t = "\"true\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+        let f = "\"false\"^^<http://www.w3.org/2001/XMLSchema#boolean>";
+        assert_eq!(
+            one("SELECT ?top WHERE { ?x ex:v ?v BIND(NOT EXISTS { ?o ex:v ?w FILTER(?w > ?v) } AS ?top) } ORDER BY ?x"),
+            [f, t, f]
+        );
+        assert_eq!(
+            one("SELECT (COUNT(?x) AS ?n) WHERE { ?x ex:v ?v FILTER NOT EXISTS { ?o ex:v ?w FILTER(?w > ?v) } }"),
+            [format!("\"1\"{INT}")]
+        );
+
+        // Many rows: each asks with its own values, and the patterns under the
+        // expression are looked up with them.
+        let people = people();
+        let n = |body: &str| {
+            let q = format!("PREFIX ex: <http://ex/> SELECT ?s WHERE {{ ?s ex:age ?a {body} }}");
+            let whole = rows_at(&people, &q, f64::MAX);
+            assert_eq!(rows_at(&people, &q, 0.0), whole, "{body}");
+            whole.len()
+        };
+        // The ages are strings here: "98" is the last of them.
+        assert_eq!(n("FILTER NOT EXISTS { ?t ex:age ?b FILTER(?b > ?a) }"), 1);
+        // The last of each class: the patterns are looked up once per class.
+        assert_eq!(
+            n("; a ?c FILTER NOT EXISTS { ?t a ?c ; ex:age ?b FILTER(?b > ?a) }"),
+            3
+        );
+        assert_eq!(
+            n("FILTER NOT EXISTS { ?s ex:knows ?o . ?o ex:name ?m FILTER(?m != ?a) }"),
+            0
+        );
+        assert_eq!(
+            n("FILTER NOT EXISTS { ?s ex:knows ?o . ?o ex:name ?m FILTER(?m = ?a) }"),
+            100
+        );
     }
 
     /// EXISTS in value position — a BIND, a projected expression, a

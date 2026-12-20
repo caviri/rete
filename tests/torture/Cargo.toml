@@ -5,8 +5,9 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
-# Detached from the root Cargo workspace so `cargo test --workspace` and all
-# CI gates ignore this on-demand SQLite/TH3-style torture harness.
+# Detached from the root Cargo workspace so `cargo test --workspace` and the
+# other gates do not build this SQLite/TH3-style torture harness. CI's
+# `torture` job builds it on its own, with this directory's Cargo.lock.
 [workspace]
 
 [dependencies]

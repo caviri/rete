@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "docgen"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "pulldown-cmark",
 ]
@@ -1613,7 +1613,7 @@ dependencies = [
 
 [[package]]
 name = "rete-cli"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "rete-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aes-gcm",
  "bech32",
@@ -1688,14 +1688,14 @@ dependencies = [
 
 [[package]]
 name = "rete-graph"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "rete-core",
 ]
 
 [[package]]
 name = "rete-wasm"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "js-sys",
  "rete-core",

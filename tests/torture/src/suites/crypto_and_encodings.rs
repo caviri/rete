@@ -2225,6 +2225,8 @@ fn case_live_sealed_values_and_age_encrypted_files(
     // in-RAM & `extbuild`, and across `0x08` & `0x09` (`shape` + `P_VALUES` + `FSST`)
     // -------------------------------------------------------------------------
     let seal_key = SealKey::from_bytes([0x42; 32]);
+    // The build options take a plan since sealed predicates (#644): one key, slot 0.
+    let seal_plan = seal::SealPlan::single(seal_key);
     let wrong_key = SealKey::from_bytes([0x99; 32]);
 
     let marker_alpha = b"RETE_SECRET_B64_PAYLOAD_ALPHA_DO_NOT_LEAK_PLAINTEXT!";
@@ -2383,7 +2385,7 @@ fn case_live_sealed_values_and_age_encrypted_files(
                 graph_layout: GraphLayout::Quad,
                 blobs: Some(16 * 1024),
                 blobs_dir: Some(&assets_dir),
-                seal: Some(&seal_key),
+                seal: Some(&seal_plan),
                 ..AssembleOptions::sectioned()
             };
             let (v05, _) =
@@ -2417,7 +2419,7 @@ fn case_live_sealed_values_and_age_encrypted_files(
                     derive: Some(DeriveOpts::default()),
                     blobs: Some(16 * 1024),
                     blobs_dir: Some(assets_dir.clone()),
-                    seal: Some(seal_key),
+                    seal: Some(seal_plan.clone()),
                     ..Default::default()
                 },
             )?;

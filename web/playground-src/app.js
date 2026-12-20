@@ -11883,7 +11883,15 @@ self.onmessage = async (ev) => {
       ? ` · SERVICE files: ${r.serviceRequests} range req · ${formatBytes(r.serviceBytes)}` : "";
   }
 
+  // False until boot() has opened what the link names. Run is disabled until
+  // then: the button and the editor are there a second before the engine is
+  // compiled and the dataset opened (longer on a slow machine), and a query run
+  // in between ran on no graph, then had its output replaced by the dataset's
+  // "Connected…" note. The gate's pages wait for Run to be enabled, so a slow
+  // runner lost the first query of a check now and then (#655).
+  let booted = false;
   function runQuery() {
+    if (!booted) return;
     // Cypher mode runs the SPARQL its query translates to (see the Cypher block).
     // GQL mode does the same with its own translator (see the GQL block).
     const q = state.mode === "cypher" ? cypherSparqlForRun() : state.mode === "gql" ? gqlSparqlForRun() : $("q").value.trim();
@@ -14398,6 +14406,10 @@ self.onmessage = async (ev) => {
       if (state.liveEndpoint || !hasSharePage(state.dataset)) return deep;
       const params = readHash();
       if (params.get("q")) return deep;         // an ad-hoc or edited query
+      // The same for a tab: the share page forwards to mode=sparql, so a
+      // Cypher or GQL query (cq / gq) and every other tab came back as the
+      // dataset's SPARQL view, the query gone (#637).
+      if ((params.get("mode") || "sparql") !== "sparql") return deep;
       // A generated share page forwards to a hash built from the CATALOG alone
       // (dataset + load + mode + ex — see scripts/preview/card.mjs), so it has
       // nowhere to put a view-state parameter. Handing one out here would drop
@@ -17000,9 +17012,14 @@ function cardCostHtml(cost) {
     announce({ supported: true, tools: names });
   }
 
+  // Run is usable from here on, also after a failed start: what did load may
+  // still answer, and a dead button would hide the error shown below.
+  const bootEnded = () => { booted = true; const run = $("run"); if (run) run.disabled = false; };
   boot().then(() => {
+    bootEnded();
     try { wireWebMcp(); } catch (e) { console.debug("[rete webmcp] off", e && e.message); }
   }).catch((e) => {
+    bootEnded();
     setStatus("boot failed");
     showError("out", String(e && e.stack ? e.stack : e));
   });

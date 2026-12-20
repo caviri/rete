@@ -134,6 +134,36 @@ impl PartCols {
     }
 }
 
+/// One decoded column of a part, kept between lookups: the values and, for a
+/// multi column, where each subject's start (one more entry, the total).
+struct Col {
+    starts: Option<Vec<usize>>,
+    vals: Vec<u32>,
+}
+
+impl Col {
+    fn bytes(&self) -> u64 {
+        (self.vals.len() * 4 + self.starts.as_ref().map_or(0, |s| s.len() * 8)) as u64
+    }
+}
+
+/// The columns a lookup asked for, shared with the session's cache.
+struct LookupPart(Vec<Arc<Col>>);
+
+impl LookupPart {
+    /// Objects of subject row `i` in requested column `c`.
+    fn objects(&self, c: usize, i: usize) -> Result<&[u32], FileError> {
+        let col = &self.0[c];
+        let (a, b) = match &col.starts {
+            None => (i, i + 1),
+            Some(st) => (st[i], st[i + 1]),
+        };
+        col.vals
+            .get(a..b)
+            .ok_or(bad("0x09 shape column shorter than its subjects"))
+    }
+}
+
 /// The shape order of an open `0x09` file.
 pub struct ShapeOrder<'r, R: ?Sized = dyn RangeReader + 'r> {
     reader: ReaderRef<'r, R>,
@@ -154,6 +184,11 @@ pub struct ShapeOrder<'r, R: ?Sized = dyn RangeReader + 'r> {
     /// ranges), by absolute offset: a session's working set, dropped whole
     /// past [`LOOKUP_CACHE`] bytes. Scans do not use it.
     hot: Mutex<Hot>,
+    /// Layout 1: the columns lookups decoded, by the absolute offset of their
+    /// first frame. A part holds thousands of subjects and a join probes many of
+    /// them, so decoding it per probe is most of the probe. Dropped whole past
+    /// [`DECODED_CACHE`] bytes.
+    decoded: Mutex<(u64, HashMap<u64, Arc<Col>>)>,
 }
 
 /// Bytes held, and the stored pieces by absolute offset.
@@ -161,6 +196,9 @@ type Hot = (u64, HashMap<u64, Arc<Vec<u8>>>);
 
 /// Bytes of stored data the lookups of one session keep.
 pub const LOOKUP_CACHE: u64 = 64 << 20;
+
+/// Bytes of decoded columns the lookups of one session keep.
+pub const DECODED_CACHE: u64 = 32 << 20;
 
 /// A decoded map block: the map value of each id; layout 2 also its runs and
 /// each id's index into them plus one.
@@ -231,6 +269,7 @@ impl<'r, R: AsRangeReader + ?Sized> ShapeOrder<'r, R> {
             map_block: Mutex::new(HashMap::new()),
             tile_leaf: Mutex::new(HashMap::new()),
             hot: Mutex::new((0, HashMap::new())),
+            decoded: Mutex::new((0, HashMap::new())),
             root: sr,
         };
         let mut b = 0u32;
@@ -397,9 +436,17 @@ impl<'r, R: AsRangeReader + ?Sized> ShapeOrder<'r, R> {
             .get((b - self.map_first[li]) as usize)
             .ok_or(bad("0x09 shape map block outside its leaf"))?;
         let stored = self.read(&[(fr.off, fr.len as u64)])?;
-        let raw = open_frame(self.block_codec, &stored[0], fr.z, self.data_max)?;
+        let v = self.decode_map(b, &stored[0], fr.z)?;
+        if cache {
+            lock(&self.map_block).insert(b, v.clone());
+        }
+        Ok(v)
+    }
+
+    fn decode_map(&self, b: u32, stored: &[u8], z: bool) -> Result<Arc<MapBlock>, FileError> {
+        let raw = open_frame(self.block_codec, stored, z, self.data_max)?;
         let n = self.block_len(b);
-        let v = Arc::new(if self.root.layout == LAYOUT_RUNS {
+        Ok(Arc::new(if self.root.layout == LAYOUT_RUNS {
             let (runs, idx) = decode_run_block(&raw, n, self.root.escape())?;
             for r in &runs {
                 self.in_data(r.off, r.len)?;
@@ -418,11 +465,7 @@ impl<'r, R: AsRangeReader + ?Sized> ShapeOrder<'r, R> {
                 runs: Vec::new(),
                 idx: Vec::new(),
             }
-        });
-        if cache {
-            lock(&self.map_block).insert(b, v.clone());
-        }
-        Ok(v)
+        }))
     }
 
     /// Layout 2: the run pointer of subject `s` (`None`: no row).
@@ -797,7 +840,7 @@ impl<'r, R: AsRangeReader + ?Sized> ShapeOrder<'r, R> {
 
     /// The shape-region part holding `(r, s)`, its columns `js` decoded, and
     /// the subject's row in it.
-    fn shape_part(&self, r: u32, s: u32, js: &[usize]) -> Result<(PartCols, usize), FileError> {
+    fn shape_part(&self, r: u32, s: u32, js: &[usize]) -> Result<(LookupPart, usize), FileError> {
         let (leaf, ki) = self.locate((r, s))?;
         let (_, gi, ti) = leaf.keys[ki];
         let Located::Shape { blocks, .. } = &leaf.groups[gi] else {
@@ -814,18 +857,255 @@ impl<'r, R: AsRangeReader + ?Sized> ShapeOrder<'r, R> {
             .iter()
             .position(|p| p.0 == ti)
             .ok_or(bad("0x09 shape map and tile directory disagree"))?;
-        let shape = &self.table[r as usize - 1];
-        let raw = self.fetch_hot(&Self::part_frames(blk, pi, js))?;
-        let part = self.decode_part(shape, blk.parts[pi].1, js, &raw)?;
-        let i = part
-            .s
+        let n = blk.parts[pi].1 as usize;
+        // `S`, then each column: its frames and the key it is kept under.
+        let mut specs: Vec<(Option<Fr>, Fr)> = Vec::with_capacity(js.len() + 1);
+        specs.push((None, blk.s[pi]));
+        specs.extend(js.iter().map(|&j| blk.cols[j][pi]));
+        let key = |c: &(Option<Fr>, Fr)| c.0.map_or(c.1.off, |f| f.off);
+        let mut cols: Vec<Option<Arc<Col>>> = {
+            let d = lock(&self.decoded);
+            specs.iter().map(|c| d.1.get(&key(c)).cloned()).collect()
+        };
+        let frs: Vec<Fr> = specs
+            .iter()
+            .zip(&cols)
+            .filter(|(_, have)| have.is_none())
+            .flat_map(|(c, _)| c.0.into_iter().chain([c.1]))
+            .collect();
+        if !frs.is_empty() {
+            let mut raw = self.fetch_hot(&frs)?.into_iter();
+            let mut next = || {
+                raw.next()
+                    .ok_or(bad("0x09 shape frame missing from its read"))
+            };
+            for (k, slot) in cols.iter_mut().enumerate() {
+                if slot.is_some() {
+                    continue;
+                }
+                let col = if specs[k].0.is_some() {
+                    self.decode_multi(&next()?, &next()?, n)?
+                } else {
+                    Col {
+                        starts: None,
+                        vals: decode_col(&next()?, n, None)?,
+                    }
+                };
+                if k == 0 && col.vals.windows(2).any(|w| w[0] >= w[1]) {
+                    return Err(bad("0x09 shape subject column not ascending"));
+                }
+                let col = Arc::new(col);
+                let mut d = lock(&self.decoded);
+                if d.0 + col.bytes() > DECODED_CACHE {
+                    d.0 = 0;
+                    d.1.clear();
+                }
+                d.0 += col.bytes();
+                d.1.insert(key(&specs[k]), col.clone());
+                *slot = Some(col);
+            }
+        }
+        let mut cols: Vec<Arc<Col>> = cols.into_iter().flatten().collect();
+        let i = cols
+            .remove(0)
+            .vals
             .binary_search(&s)
             .map_err(|_| bad("0x09 shape map and subject column disagree"))?;
-        Ok((part, i))
+        Ok((LookupPart(cols), i))
+    }
+
+    /// A multi column: the counts frame (stored less two) and the values.
+    fn decode_multi(&self, counts: &[u8], vals: &[u8], n: usize) -> Result<Col, FileError> {
+        let counts: Vec<u32> = decode_col(counts, n, None)?
+            .into_iter()
+            .map(|c| c.checked_add(2))
+            .collect::<Option<_>>()
+            .ok_or(bad("0x09 shape count out of range"))?;
+        let total: u64 = counts.iter().map(|&c| c as u64).sum();
+        if total > self.root.max_values {
+            return Err(bad("0x09 shape column holds too many values"));
+        }
+        let vals = decode_col(vals, total as usize, Some(&counts))?;
+        let mut starts = Vec::with_capacity(n + 1);
+        let mut acc = 0usize;
+        starts.push(0);
+        for &c in &counts {
+            acc += c as usize;
+            starts.push(acc);
+        }
+        Ok(Col {
+            starts: Some(starts),
+            vals,
+        })
+    }
+
+    /// Read what the lookups `want` (a subject and its predicate, `None` for
+    /// all of them) will ask for, so each then runs without a round trip: the
+    /// map blocks in one batch, the tile leaves in one, the frames in one. `also`
+    /// names predicates the same subjects are looked up under next. At most
+    /// `cap` stored bytes of frames; a lookup past them reads its own.
+    pub fn prefetch(
+        &self,
+        want: &[(u32, Option<u32>)],
+        also: &[u32],
+        cap: u64,
+    ) -> Result<(), FileError> {
+        if self.root.layout == LAYOUT_RUNS {
+            return Ok(());
+        }
+        let blocks: std::collections::BTreeSet<u32> = {
+            let have = lock(&self.map_block);
+            want.iter()
+                .filter(|w| w.0 > 0 && w.0 <= self.root.n_ids)
+                .map(|w| (w.0 - 1) / self.root.block_ids)
+                .filter(|b| !have.contains_key(b))
+                .collect()
+        };
+        if !blocks.is_empty() {
+            let mut frs = Vec::with_capacity(blocks.len());
+            for &b in &blocks {
+                let li = self.map_first.partition_point(|&f| f <= b) - 1;
+                frs.push(
+                    *self
+                        .map_leaf(li)?
+                        .get((b - self.map_first[li]) as usize)
+                        .ok_or(bad("0x09 shape map block outside its leaf"))?,
+                );
+            }
+            let ranges: Vec<(u64, u64)> = frs.iter().map(|f| (f.off, f.len as u64)).collect();
+            let blobs = self.read(&ranges)?;
+            for ((&b, f), blob) in blocks.iter().zip(&frs).zip(&blobs) {
+                let v = self.decode_map(b, blob, f.z)?;
+                lock(&self.map_block).insert(b, v);
+            }
+        }
+        let mut keys: Vec<((u32, u32), Option<u32>)> = Vec::with_capacity(want.len());
+        for &(s, p) in want {
+            match self.shape_of(s)? {
+                SubjectShape::Absent => {}
+                SubjectShape::Escape => keys.push(((self.root.escape(), s), p)),
+                SubjectShape::Shape(r) => {
+                    let sh = &self.table[r as usize - 1];
+                    if p.is_none_or(|p| sh.column_of(p).is_some()) {
+                        keys.push(((r, s), p));
+                    }
+                }
+            }
+        }
+        let mut lis: Vec<usize> = keys
+            .iter()
+            .filter_map(|(k, _)| {
+                self.root
+                    .tile_leaves
+                    .partition_point(|l| l.key <= *k)
+                    .checked_sub(1)
+            })
+            .collect();
+        lis.sort_unstable();
+        lis.dedup();
+        self.tile_leaves(&lis)?;
+        let mut frs: Vec<Fr> = Vec::new();
+        let mut seen: std::collections::HashSet<(u64, Option<u32>)> = Default::default();
+        for &((r, s), p) in &keys {
+            if r == self.root.escape() {
+                frs.extend(self.escape_frames(s)?);
+                continue;
+            }
+            let (leaf, ki) = self.locate((r, s))?;
+            let (_, gi, ti) = leaf.keys[ki];
+            let Located::Shape { blocks, .. } = &leaf.groups[gi] else {
+                continue; // the lookup reports it
+            };
+            let Some(blk) = blocks.iter().find(|b| b.rank == r) else {
+                continue;
+            };
+            let Some(pi) = blk.parts.iter().position(|q| q.0 == ti) else {
+                continue;
+            };
+            if !seen.insert((blk.s[pi].off, p)) {
+                continue;
+            }
+            let sh = &self.table[r as usize - 1];
+            let js: Vec<usize> = match p {
+                None => (0..sh.preds.len()).collect(),
+                Some(p) => [p]
+                    .iter()
+                    .chain(also)
+                    .filter_map(|&p| sh.column_of(p))
+                    .collect(),
+            };
+            frs.extend(Self::part_frames(blk, pi, &js));
+        }
+        self.warm(frs, cap)
+    }
+
+    /// Read `frs` into the session cache in one batch, those not held already
+    /// (as stored or decoded), up to `cap` bytes.
+    fn warm(&self, mut frs: Vec<Fr>, cap: u64) -> Result<(), FileError> {
+        frs.sort_by_key(|f| f.off);
+        frs.dedup_by_key(|f| f.off);
+        {
+            let h = lock(&self.hot);
+            let d = lock(&self.decoded);
+            frs.retain(|f| !h.1.contains_key(&f.off) && !d.1.contains_key(&f.off));
+        }
+        let mut total = 0u64;
+        frs.retain(|f| {
+            let fits = total + f.len as u64 <= cap;
+            if fits {
+                total += f.len as u64;
+            }
+            fits
+        });
+        if frs.is_empty() {
+            return Ok(());
+        }
+        let mut ranges: Vec<(u64, u64)> = Vec::new();
+        for f in &frs {
+            match ranges.last_mut() {
+                Some(r) if r.0 + r.1 == f.off => r.1 += f.len as u64,
+                _ => ranges.push((f.off, f.len as u64)),
+            }
+        }
+        let blobs = self.read(&ranges)?;
+        {
+            // Room for the batch as a whole: making it frame by frame could
+            // drop the batch's own first frames.
+            let mut h = lock(&self.hot);
+            if h.0 + total > LOOKUP_CACHE {
+                h.0 = 0;
+                h.1.clear();
+            }
+        }
+        let mut at = frs.iter().peekable();
+        for (&(off, len), blob) in ranges.iter().zip(&blobs) {
+            while let Some(f) = at.next_if(|f| f.off < off + len) {
+                let a = (f.off - off) as usize;
+                let piece = blob
+                    .get(a..a + f.len as usize)
+                    .ok_or(bad("0x09 shape frame outside its range"))?;
+                self.keep_hot(f.off, &Arc::new(piece.to_vec()));
+            }
+        }
+        Ok(())
     }
 
     /// The escape tiles holding subject `s`, its rows.
     fn escape_rows(&self, s: u32) -> Result<Vec<Row>, FileError> {
+        let mut out = Vec::new();
+        for raw in self.fetch_hot(&self.escape_frames(s)?)? {
+            out.extend(decode_rows(&raw)?.into_iter().filter(|r| r.0 == s));
+        }
+        if out.is_empty() {
+            return Err(bad(
+                "0x09 shape map names an escaped subject no escape tile holds",
+            ));
+        }
+        Ok(out)
+    }
+
+    /// The escape tiles subject `s` is in.
+    fn escape_frames(&self, s: u32) -> Result<Vec<Fr>, FileError> {
         let escape = self.root.escape();
         let (leaf, ki) = self.locate((escape, s))?;
         let mut frs = Vec::new();
@@ -850,16 +1130,7 @@ impl<'r, R: AsRangeReader + ?Sized> ShapeOrder<'r, R> {
             }
         }
         frs.reverse();
-        let mut out = Vec::new();
-        for raw in self.fetch_hot(&frs)? {
-            out.extend(decode_rows(&raw)?.into_iter().filter(|r| r.0 == s));
-        }
-        if out.is_empty() {
-            return Err(bad(
-                "0x09 shape map names an escaped subject no escape tile holds",
-            ));
-        }
-        Ok(out)
+        Ok(frs)
     }
 
     /// Layout 2: the rows of escaped subject `s` from the escape tiles its

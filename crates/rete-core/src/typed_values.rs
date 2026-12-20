@@ -1304,11 +1304,10 @@ pub(crate) fn derive_for_v06(
     let total_typed: u64 = entries_secs.iter().map(|v| v.len() as u64).sum();
     let est_bytes = total_typed * 16 + parts.quad_count * 12;
     let in_memory = est_bytes <= SINK_MEM_LIMIT_BYTES;
-    let nonce = std::process::id();
     let mut sink = Sink::new(
         in_memory,
         spill_dir,
-        &format!("rete-v06-values-{nonce}.bin"),
+        &crate::v06::neworders::scratch_name("values"),
     )?;
     let mut data_len = 0u64;
     let mut data_max_raw = 0u64;

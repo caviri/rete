@@ -71,6 +71,16 @@ docker compose run --rm dev bash scripts/smoke.sh
 bash tests/shellcheck/run.sh
 ```
 
+### The torture harness
+
+`tests/torture` cross-checks rete against Oxigraph over every file layout the
+builder can write. It is its own Cargo project, outside the workspace, so none
+of the commands above compile it: a rete-core API change can leave it unable to
+build while they all pass (#644 did). CI's `torture` job builds it with
+`--locked` and runs standard mode; locally, `bash scripts/torture.sh --mode
+fast`. When a release moves the version, `tests/torture/Cargo.lock` moves with
+the other lockfiles.
+
 ### Shell scripts are linted
 
 `bash tests/shellcheck/run.sh` runs a pinned `shellcheck` over **every tracked

@@ -131,6 +131,6 @@ clients/python/python/rete_graph/*.pyd
 # Screenshots of the query-like-a-child browser check
 tests/query-like-a-child/shots/
 
-# On-demand SQLite/TH3-style torture test harness (detached workspace; zero CI)
-tests/torture/Cargo.lock
+# The torture test harness (detached workspace). Its Cargo.lock is tracked:
+# CI's `torture` job builds with --locked.
 tests/torture/target/
