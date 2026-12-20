@@ -20,6 +20,10 @@ after(async () => { await h?.close(); });
 
 const READ = /read [\d.,]+ (kB|MB|B) in \d+ requests?/;
 
+// The starter SELECT streams a temporary table before its result is ready.
+// As in the Chromium suite, wait for it to finish before driving the console.
+const resultShown = (page) => h.until(page, () => !!document.querySelector("table td") && !document.querySelector("[data-rl=running]"), 120000, "the result");
+
 test("the add-on starts: event page, gecko settings, host access, the engine's wasm file", async () => {
   const page = await h.openViewer({ src: `${h.base}/rich.rete`, name: "rich.rete", host: "url" });
   const m = await page.evaluate(() => chrome.runtime.getManifest());
@@ -53,7 +57,7 @@ test("the viewer opens a .rete file over Range and shows a table; a query from t
 
 test("a slow remote file: the bytes read show while a query runs, Stop ends it, the next query does not wait", async () => {
   const page = await h.openViewer({ src: `${h.base}/big.rete`, name: "big.rete", host: "url", view: "table" });
-  await h.visible(page, "table td", 120000, "the first rows");
+  await resultShown(page);
   assert.equal(await page.evaluate(() => window.__retelens.session.meta.mode), "lazy", "read by Range, not whole");
   await h.runQuery(page, 'SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "zzzzzz")) }');
   await h.visible(page, "[data-rl=running] [data-rl=progress]", 10000, "the running box");
@@ -88,7 +92,7 @@ test("a slow remote file: the bytes read show while a query runs, Stop ends it, 
 
 test("a slow query shows its first rows while it runs; after Stop they stay; the result replaces them", async () => {
   const page = await h.openViewer({ src: `${h.base}/big-stream.rete`, name: "big.rete", host: "url" });
-  await h.until(page, () => !!document.querySelector("table td") && !document.querySelector("[data-rl=running]"), 120000, "the first rows");
+  await resultShown(page);
   const scan = (w) => `SELECT ?s ?o WHERE { ?s <http://example.org/v> ?o FILTER(CONTAINS(?o, "${w}")) }`;
   await h.runQuery(page, scan("ab"));
   await h.until(page, () => document.querySelectorAll('[data-rl="stream"] tbody tr').length >= 20 && !!document.querySelector("[data-rl=running]"), 30000, "streamed rows");
@@ -118,7 +122,7 @@ test("a slow query shows its first rows while it runs; after Stop they stay; the
 
 test("a slow query runs: the Schema tab and a file's About answer on the light engine without stopping it", async () => {
   const page = await h.openViewer({ src: `${h.base}/big-light.rete`, name: "big.rete", host: "url" });
-  await h.visible(page, "table td", 120000, "the first rows");
+  await resultShown(page);
   const file = h.files.get("/big.rete"), delay = file.delay;
   file.delay = 1500; // a query of about 26 reads: well over 30 s
   try {
@@ -155,7 +159,7 @@ test("a remote file opened a second time reads from the saved ranges (IndexedDB 
   const visit = async (path) => {
     const before = reads(path), t0 = Date.now();
     const page = await h.openViewer({ src: h.base + path, name: path.slice(1), host: "url" });
-    await h.visible(page, "table td", 120000, "the first rows");
+    await resultShown(page);
     assert.equal(await page.evaluate(() => window.__retelens.session.meta.mode), "lazy");
     await h.until(page, () => /fetched/.test(document.body.innerText), 30000, "the status line");
     // the ranges are written to IndexedDB after the reply; closing the tab first would lose them (Firefox commits slower than Chrome)
