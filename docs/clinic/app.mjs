@@ -570,7 +570,8 @@ async function switchStore(next) {
       next = "indexeddb";
       loading("Opening IndexedDB…");
       candidate = await openLocal(base, { storage: next });
-      text("notice", "SQLite could not open here. This week is using IndexedDB. " + error.message);
+      text("notice", "SQLite is unavailable. Saving this run in IndexedDB. Your SQLite data is unchanged.");
+      $("notice").title = error.message;
       $("notice").hidden = false;
     }
     lastOpen = performance.now() - start;

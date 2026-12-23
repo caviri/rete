@@ -48,10 +48,18 @@ export async function localSession(graph, handle, size, storage) {
   return { hash, execute };
 }
 
+// Distinguish startup failures from errors the editor reports through postMessage.
+export class WorkerLoadError extends Error {}
+
 // On a page run both engines in a dedicated worker. In a worker callers
 // already own the event loop, so no second worker or extra byte copy is needed.
 export function workerSession(url, source, options) {
-  const worker = new Worker(url, { type: "module" });
+  let worker;
+  try {
+    worker = new Worker(url, { type: "module" });
+  } catch (cause) {
+    throw new WorkerLoadError("Cannot load Rete editing worker", { cause });
+  }
   let pending, failure;
   function fail(error) {
     failure = error;
@@ -59,7 +67,7 @@ export function workerSession(url, source, options) {
     pending?.reject(error);
     pending = null;
   }
-  worker.onerror = (event) => fail(new Error(event.message || "Cannot load Rete editing worker"));
+  worker.onerror = (event) => fail(new WorkerLoadError(event.message || "Cannot load Rete editing worker"));
   worker.onmessageerror = () => fail(new Error("Invalid Rete worker response"));
   worker.onmessage = ({ data }) => {
     if (!pending) return;

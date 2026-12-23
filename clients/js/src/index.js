@@ -3,7 +3,7 @@
 // the same engine behind the CLI, the Python client, and the playground.
 // Mirrors the Python client's surface: Term parsing, clean IRIs (never
 // `<token>` syntax), and the same open()/build() entry points.
-import { localSession, workerSession } from "./local.js";
+import { localSession, workerSession, WorkerLoadError } from "./local.js";
 import initWasm from "../vendor/pkg/rete_wasm.js";
 // A namespace import, for the two 0.8 scan exports: a named import of an export
 // an older vendored engine lacks would fail the whole module at load.
@@ -1333,7 +1333,15 @@ export async function openLocal(source, { storage = "sqlite-opfs", workerUrl } =
   }
   if (typeof document !== "undefined") {
     const url = workerUrl ?? new URL("./local-worker.js", scriptURL || import.meta.url);
-    return new LocalGraph(await workerSession(url, source, { storage }));
+    try {
+      return new LocalGraph(await workerSession(url, source, { storage }));
+    } catch (error) {
+      // Only byte-backed IndexedDB can run on the page. OPFS and remote
+      // range reads require a worker. Never retry an editor/storage error.
+      if (!(error instanceof WorkerLoadError) || workerUrl != null || storage !== "indexeddb" || !isBytes(source)) {
+        throw error;
+      }
+    }
   }
   const graph = await open(source);
   const handle = graph[EDIT_HANDLE]();

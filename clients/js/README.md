@@ -112,9 +112,11 @@ discards edits for this base in the selected store.
 **Deployment.** Serve the package's `dist/` assets together on the same
 origin, including the worker, JS modules and both WASM files. With a bundler
 or CDN script, copy `dist/` to a static directory and pass
-`{ workerUrl: "/rete/local-worker.js" }` on the page. The single-file bundle
-alone still supports read-only use. Node users can use the native CLI or an
-HTTP update endpoint for persistent edits.
+`{ workerUrl: "/rete/local-worker.js" }` on the page. If the default worker
+cannot start, IndexedDB can still edit an in-memory byte buffer on the page.
+Large updates may then affect responsiveness. For SQLite, remote files and
+custom worker URLs, a worker startup failure still rejects the open. Node users
+can use the native CLI or an HTTP update endpoint for persistent edits.
 
 ## API sketch
 

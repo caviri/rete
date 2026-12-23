@@ -624,6 +624,12 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
 <h1 id="clover-vet--local-graph-updates">Clover Vet — local graph updates</h1>
 <p>Run a fictional veterinary clinic in your browser. Watch each visit change an RDF graph, compare SQLite with IndexedDB and query the result with SPARQL. The app runs on a static site using Rete WebAssembly.</p>
 <p><strong><a href="clinic/index.html?months=2#home">Open Clover Vet</a></strong> · <a href="clinic/index.html?months=2&amp;play=day#week">Play two months automatically</a> · <a href="clinic/index.html">Try the fixed one-week benchmark</a></p>
+<a href="clinic/index.html?months=2#week">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="clinic/preview.png">
+    <img src="clinic/preview.gif" width="960" height="432" style="max-width:100%;height:auto" alt="Open Clover Vet. Pepper moves from reception to vaccination and checkout as the graph highlights each change.">
+  </picture>
+</a>
 <h2 id="follow-a-visit">Follow a visit</h2>
 <ol>
 <li>Press <strong>Step</strong> on <strong>Home</strong>. The first update hands the clinic over to the day team. Compare the removed night shift with the new shift and watch the triple count change.</li>
@@ -634,7 +640,7 @@ footer { width:min(1320px,100%); margin:0 auto; padding:1rem 2.2rem 3rem; color:
 <p>In <strong>Ontology</strong>, select <strong>Lab samples</strong> and follow the links to the patient, visit and collector. Open the related <strong>SHACL</strong> rules to see how the app checks sample identity and collection times. <strong>Validate snapshot</strong> checks the combined graph at the selected event.</p>
 <p>After a few days, open <strong>Files &amp; queries</strong>. Run <strong>Lab sample timeline</strong> to follow a barcode to its result. <strong>Medicine purchases</strong> shows delivery status, supplier and price. <strong>Medicine lots used</strong> connects a visit to the batch it used. Opening stock has no purchase order in this run.</p>
 <h2 id="compare-storage-and-rebuilds">Compare storage and rebuilds</h2>
-<p>The original file stays unchanged. The <a href="javascript.html#persistent-browser-edits">JavaScript client</a> stores local edits in SQLite WASM using the origin private file system, or in IndexedDB. Each store has its own progress. If SQLite cannot open, the app tries IndexedDB automatically.</p>
+<p>The original file stays unchanged. The <a href="javascript.html#persistent-browser-edits">JavaScript client</a> stores local edits in SQLite WASM using the origin private file system, or in IndexedDB. Each store has its own progress. If SQLite cannot open, the app tries IndexedDB automatically. If the editing worker is blocked, IndexedDB can still save changes directly from the page. Your SQLite save stays separate.</p>
 <p>Under <strong>Benchmarks</strong>, compare rebuilding after every event, at day-end or at week-end with keeping one file per week. Times reflect this device, browser and workload. Try a short run before rebuilding after every event for several months.</p>
 <ul>
 <li><strong>Snapshot</strong> applies the additions and removals and verifies the new file. Use it for current values and joins across weeks.</li>

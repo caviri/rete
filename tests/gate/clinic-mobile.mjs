@@ -44,11 +44,36 @@ try {
   await slow.click("#reloadClinic");
   await slow.waitForSelector("#startupDev:visible");
   await slow.click("#startupDev");
-  assert.ok(await slow.isVisible("#error"));
+  await slow.waitForSelector("#error:visible");
   await slow.unroute("**/clover.rete");
   await slow.click("[data-store=indexeddb]");
   await slow.waitForSelector("#step:enabled");
   await slow.close();
+
+  // A blocked editing worker must not take the IndexedDB recovery path down with SQLite.
+  const blocked = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
+  blocked.on("pageerror", (error) => errors.push(error));
+  await blocked.route("**/local-worker.js", (route) => route.abort());
+  const waitForStore = async () => {
+    await blocked.waitForSelector("#step:enabled, #startup.failed");
+    assert.equal(await blocked.textContent("#error"), "");
+    assert.equal(await blocked.getAttribute("[data-store=indexeddb]", "aria-pressed"), "true");
+  };
+  await blocked.goto(url + "?months=2");
+  await waitForStore();
+  await blocked.click("#tourSkip");
+  await blocked.click("#step");
+  await waitForStore();
+  const saved = await blocked.textContent("#metrics");
+  assert.match(saved, /Events1 \/ /);
+  await blocked.reload();
+  await waitForStore();
+  assert.equal(await blocked.textContent("#metrics"), saved);
+  await blocked.unroute("**/local-worker.js");
+  await blocked.reload();
+  await waitForStore();
+  assert.equal(await blocked.textContent("#metrics"), saved);
+  await blocked.close();
 
   await page.goto(url + "?months=2#home");
   await page.waitForSelector("#tour[open]");
