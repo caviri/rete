@@ -19,7 +19,7 @@ the clinic logo and font. All assets are local. No backend or cross-origin isola
 ## First visit and mobile controls
 
 The opening screen shows which part of the clinic is loading. After 12 seconds
-you can keep waiting or use **Try again** to reload the page. If the local store
+you can keep waiting or select **Reload page**. If the local store
 fails to open, **Open Rete Dev** lets you inspect the error and switch storage.
 
 Choose **Start tour** to follow Blondie through the clinic and the graph inspector.

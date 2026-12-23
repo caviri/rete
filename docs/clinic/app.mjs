@@ -566,11 +566,12 @@ async function switchStore(next) {
     try {
       candidate = await openLocal(base, { storage: next });
     } catch (error) {
-      if (graph || next !== "sqlite-opfs") throw error;
+      if (graph) throw new Error("Couldn’t switch to " + stores[next] + ". Try reloading the page. " + error.message);
+      if (next !== "sqlite-opfs") throw error;
       next = "indexeddb";
       loading("Opening IndexedDB…");
       candidate = await openLocal(base, { storage: next });
-      text("notice", "SQLite is unavailable. Saving this run in IndexedDB. Your SQLite data is unchanged.");
+      text("notice", "Saving in IndexedDB. To retry SQLite, reload the page and select SQLite. Your SQLite save is unchanged.");
       $("notice").title = error.message;
       $("notice").hidden = false;
     }

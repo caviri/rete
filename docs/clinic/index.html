@@ -127,8 +127,8 @@
         <p id="startupStatus" role="status">Preparing the clinic…</p>
         <div class="track" aria-hidden="true"></div>
         <div id="startupRetry" hidden>
-          <p role="status">Still working. You can wait or try again.</p>
-          <button id="reloadClinic">Try again</button>
+          <p role="status">Still working. You can wait or reload the page.</p>
+          <button id="reloadClinic">Reload page</button>
           <button id="startupDev" hidden>Open Rete Dev</button>
         </div>
       </section>
@@ -170,7 +170,7 @@
           }
           clearTimeout(timer);
           screen.classList.add("failed");
-          document.getElementById("startupStatus").textContent = "Couldn’t open the clinic.";
+          document.getElementById("startupStatus").textContent = "Couldn’t open the clinic. Try reloading the page.";
           retry.querySelector("p").textContent = message;
           retry.hidden = false;
         });

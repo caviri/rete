@@ -41,7 +41,7 @@ try {
   assert.ok(await slow.isHidden("#startupDev"));
   await slow.unroute("**/app.mjs");
   await slow.route("**/clover.rete", (route) => route.fulfill({ status: 503 }));
-  await slow.click("#reloadClinic");
+  await slow.getByRole("button", { name: /reload/i }).click({ timeout: 3000 });
   await slow.waitForSelector("#startupDev:visible");
   await slow.click("#startupDev");
   await slow.waitForSelector("#error:visible");
