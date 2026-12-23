@@ -86,3 +86,41 @@
  .devPage h1{font-size:21px}
  #shacl .limitsGrid{grid-template-columns:1fr 1fr}
 }
+
+/* In split view keep the inspector compact without scaling the canvases or touch targets. */
+@media(min-width:901px) and (pointer:fine){
+ .rail{font-size:13px}
+ .devnav{padding-inline:2.5%}
+ .devnav .brand{font-size:15px;margin-right:4px;gap:6px}
+ .devnav .brand svg{width:18px;height:18px}
+ .devnav nav a,.rail .auto,.rail .storage button,.rail .tabs button{font-size:12px}
+ .rail .config{min-height:39px;padding:3px 3%;gap:8px}
+ .rail .storage button{height:24px;padding-inline:10px}
+ .rail .tabs{gap:18px;padding-inline:3%}
+ .rail .tabs button{height:33px}
+ .rail .event{height:31px;padding-inline:3%;font-size:12px;gap:7px}
+ .rail .plot{height:clamp(282px,36dvh,540px);min-height:0}
+ .rail :is(.devPage,#files,#benchmarks,#ontology){padding:3%}
+ .devPage,#ontology,#ontology p,#ontology #typeInfo p{font-size:12.5px}
+ .rail h1{font-size:22px}
+ .rail h2,.rail .ont-head h3{font-size:16px}
+ .rail .panel,.devPage pre{padding:12px}
+ .devPage p{margin-block:6px 12px}
+ .devIntro{gap:12px}
+ .devIntro img{width:52px;height:52px}
+ .pipeline{padding:14px 8px;margin:12px 0}
+ .pipeline b,.pipeline i{font-size:clamp(13px,2.7cqw,18px)}
+ .devGuide{margin-block:10px}
+ .devGuide a{padding-block:9px}
+ .devGuide strong{font-size:13px}
+ .devGuide span,.devPage button,#shacl summary{font-size:12px}
+ .devPage button{height:30px}
+ #shacl summary{padding:8px}
+ @container(min-width:511px) and (max-width:619px){
+  .devnav nav{height:32px}
+ }
+ @container(min-width:620px){
+  .devnav{height:40px;flex-wrap:nowrap;padding-top:0;gap:8px}
+  .devnav nav{flex-basis:auto;height:100%}
+ }
+}

@@ -99,15 +99,15 @@ dialog::backdrop{background:#102f286b}
 .bar span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 h3{font-size:16px;margin:24px 0 8px}
 
-.banner{padding:0 3%;min-width:0;color:#effff7;background:#123f35;font-size:14px}
+.banner{padding:0 3%;min-width:0;color:#effff7;background:#123f35;font-size:12px}
 .banner .wrap,.banner a,.tabs,.brand,.config,.devnav,.devhead,.summary{display:flex;align-items:center}
-.banner .wrap{gap:9px;height:39px}
-.banner a{gap:6px;font-size:15px;font-weight:750;white-space:nowrap;padding-right:18px;border-right:1px solid #ffffff47}
+.banner .wrap{gap:7px;height:30px}
+.banner a{gap:4px;font-size:13px;font-weight:750;white-space:nowrap;padding-right:12px;border-right:1px solid #ffffff47}
 .banner a:hover{text-decoration:underline}
-.ticker{overflow:hidden;flex:1;mask-image:linear-gradient(90deg,transparent,black 3%,black 97%,transparent)}
+.ticker{overflow:hidden;flex:1;container-type:inline-size;mask-image:linear-gradient(90deg,transparent,black 3%,black 97%,transparent)}
 #message{display:flex;width:max-content;animation:scroll 37s linear 1s infinite}
-#message span{white-space:nowrap;padding-left:38px}
-.banner.still .wrap{height:auto;min-height:39px;padding-block:6px}
+#message span{min-width:100cqw;white-space:nowrap;padding-left:24px}
+.banner.still .wrap{height:auto;min-height:30px;padding-block:1px}
 .still .ticker{mask-image:none}
 .still #message{animation:none;width:auto}
 .still #message span{white-space:normal;padding:0}
@@ -308,7 +308,7 @@ nav a[aria-current],nav a:hover{color:var(--accent);border-color:currentColor}
  .hero{position:sticky;top:0;z-index:1}
  .banner.still .wrap{display:grid;grid-template-columns:1fr auto auto;row-gap:4px}
  .banner.still a{border:0}
- .still .ticker{grid-area:2/1/3/-1;font-size:13px;padding-bottom:4px}
+ .still .ticker{grid-area:2/1/3/-1;padding-bottom:4px}
  .preview{display:contents}.hero{order:-3}iframe{order:-2}.rail{order:-1}
  #feed{flex:none}.metrics{order:1}
 }

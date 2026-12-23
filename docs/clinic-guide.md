@@ -4,6 +4,13 @@ Run a fictional veterinary clinic in your browser. Watch each visit change an RD
 
 **[Open Clover Vet](clinic/index.html?months=2#home)** · [Play two months automatically](clinic/index.html?months=2&play=day#week) · [Try the fixed one-week benchmark](clinic/index.html)
 
+<a href="clinic/index.html?months=2#week">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="clinic/preview.png">
+    <img src="clinic/preview.gif" width="960" height="432" style="max-width:100%;height:auto" alt="Open Clover Vet. Pepper moves from reception to vaccination and checkout as the graph highlights each change.">
+  </picture>
+</a>
+
 ## Follow a visit
 
 1. Press **Step** on **Home**. The first update hands the clinic over to the day team. Compare the removed night shift with the new shift and watch the triple count change.
@@ -18,7 +25,7 @@ After a few days, open **Files & queries**. Run **Lab sample timeline** to follo
 
 ## Compare storage and rebuilds
 
-The original file stays unchanged. The [JavaScript client](javascript.md#persistent-browser-edits) stores local edits in SQLite WASM using the origin private file system, or in IndexedDB. Each store has its own progress. If SQLite cannot open, the app tries IndexedDB automatically.
+The original file stays unchanged. The [JavaScript client](javascript.md#persistent-browser-edits) stores local edits in SQLite WASM using the origin private file system, or in IndexedDB. Each store has its own progress. If SQLite cannot open, the app tries IndexedDB automatically. If the editing worker is blocked, IndexedDB can still save changes directly from the page. Your SQLite save stays separate.
 
 Under **Benchmarks**, compare rebuilding after every event, at day-end or at week-end with keeping one file per week. Times reflect this device, browser and workload. Try a short run before rebuilding after every event for several months.
 
